@@ -1,0 +1,2 @@
+# bash cannot read a script with Windows line endings (a clone made by Git for Windows, used in WSL)
+*.sh text eol=lf

@@ -1,0 +1,159 @@
+/* The look of the page, dark and light: a building of raw concrete against a painted sky, after Soviet posters of the peaceful atom (about 1960
+   to 1975): a few flat inks, rays cut by hand, one large amber atom. The sky (plate/rays.svg, plate/atom.svg) lies on main and
+   stands still, but in Runs; panels are concrete slabs in front of it; what takes something in (a box to type in, the chosen run) is sunk
+   into them. One ink is energy and means "on": the atom, a level, the open tab, a chosen option; another is for actions.
+   In the dark they are amber and brick red; in the light, where amber would be too pale, brick red and the aubergine of the
+   night sky. Everything else is the same building in daylight: only the colours below differ.
+   The level scheme is the facade: a concrete fin for each spin and parity, and each level a lit slit in it.
+   Archivo sets everything, up to its widest and blackest. */
+@font-face { font-family: "Archivo"; src: url("./fonts/archivo-latin-wdth-normal.woff2") format("woff2");
+  font-weight: 100 900; font-stretch: 62% 125%; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215; }
+
+:root[data-look="brutalist"] {
+  --night: #251a36; --slab: #4b4347; --fin: #544b4e; --shaft: #1b1519; --cast: #f6ecd9; --brick: #b93817; --brick-edge: #e9714a; --brick-up: #cc4420;
+  --pad: #3b3338; --sheet: #2b2429; --paper: #1b1519; --ink: #f6ecd9; --dim: #c8b9b2;
+  --line: #4a4046; --edge: #93848a; --grid: #483e44;
+  --accent: #f2a12e; --accent-deep: #ffbe5c; --accent-soft: #56403a;
+  --bad: #ff9c88; --bad-soft: #5c1f1c; --good: #b9d6a0; --good-soft: #34402c; --warn: #f7c56b; --warn-soft: #50391c;
+  --on-accent: #1b1519; --off: #93848a; --ghost: #a59799; --rail: #f6ecd914; --swatch-line: #f6ecd990; --run-ink: #ffd391; --on-bad: #2b0a08;
+  --plot: #1b1519; --h1: #43252a; --h2: #64291f; --h3: #87311d; --h4: #a83819;
+  --mark: #b93817; --mark-soft: #b938171f; --mark-line: #b93817a6;      /* boxes over the figure, which is white */
+  --ember: #9c4420; --veil: #251a3699; --shadow: #0000006b; --on-brick: #fff6ec; --scale: #1b151973; --lit: #fff; --hover: var(--line);
+  --sky-rays: url("./plate/rays.svg"); --sky-atom: url("./plate/atom.svg"); --side: var(--shaft);
+  --ui: "Archivo", "Commissioner", system-ui, sans-serif;
+  --r: 0px; --bar: 58px;
+  color-scheme: dark;
+}
+:root[data-look="brutalist"][data-tone="light"] {
+  --night: #d9cfdc; --slab: #cbc4bf; --fin: #f4f0eb; --shaft: #a89c9d; --cast: #33234a; --brick: #40295e; --brick-edge: #261641; --brick-up: #54387a;
+  --pad: #d6cfca; --sheet: #e4dfd9; --paper: #fbfaf8; --ink: #211721; --dim: #594c55;
+  --line: #cfc7c2; --edge: #83757a; --grid: #d5cec9;
+  --accent: #b23414; --accent-deep: #8c2509; --accent-soft: #f0d6ca;
+  --bad: #a3170f; --bad-soft: #f6d9d3; --good: #2c5f22; --good-soft: #d3e2c6; --warn: #704300; --warn-soft: #f3dfb4;
+  --on-accent: #fff8f0; --off: #83757a; --ghost: #6f6269; --rail: #21172114; --swatch-line: #21172140; --run-ink: #573300; --on-bad: #fff;
+  --plot: #fff; --h1: #f5ddd0; --h2: #efc3ac; --h3: #e8a688; --h4: #df8a66;
+  --ember: #e2916c; --veil: #d9cfdc8c; --shadow: #2117212e; --on-brick: #fff; --scale: #21172138; --lit: #5e1503;
+  --sky-rays: url("./plate/rays.svg#light"); --sky-atom: url("./plate/atom.svg#light"); --side: #8d7f95;
+  color-scheme: light;
+}
+:root[data-look="brutalist"] body { background: var(--night); }
+
+/* ---- the sky: the rays leave the nucleus of the atom, at (--fx, --fy) of main, --ar is the atom's radius. In Runs the atom stands
+   at the lower right, partly behind the level scheme's slab, whose width (--w) and distance from the top (--head) are set here too */
+[data-look="brutalist"] main { --head: clamp(170px, 27vh, 300px); --w: min(100vw - 590px, max(608px, (100vh - 172px - var(--bar) - var(--head)) * 760 / 560 + 48px));
+  --ar: clamp(200px, 17vw, 330px); --fx: max(552px + var(--w) + .1 * var(--ar), 100vw - .97 * var(--ar)); --fy: calc(100vh - var(--bar) - .97 * var(--ar));     /* max: the nucleus stays clear of the slab */
+  background: var(--sky-atom) calc(var(--fx) - var(--ar)) calc(var(--fy) - var(--ar)) / calc(2 * var(--ar)) no-repeat,
+    var(--sky-rays) calc(var(--fx) - 2300px) calc(var(--fy) - 2300px) / 4600px no-repeat, var(--night); }
+[data-look="brutalist"] main:has(.runs-page.empty) { --fx: calc(322px + 50vw); --fy: 46vh; --ar: min(50vw - 340px, 38vh); }
+/* in Runs the atom and the rays turn, each at its own speed, while the window is in use (Atom.jsx), unless the system asks for less motion: two
+   layers in place of the still ones. A step moves the end of a ring by 1 pixel and the rays at the far corner by 2 */
+.sky { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-look="brutalist"] main:has(> .sky) { background-image: none; position: relative; overflow: clip; }
+  main > .sky ~ .page { position: relative; }          /* what comes after the sky and has a place of its own lies in front of it */
+  [data-look="brutalist"] .sky { display: block; position: absolute; inset: 0; pointer-events: none; }
+  .sky > div { position: absolute; left: calc(var(--fx) - var(--far)); top: calc(var(--fy) - var(--far)); width: calc(2 * var(--far)); aspect-ratio: 1; }
+  .sky > .rays { --far: 2300px; background: var(--sky-rays) center / contain no-repeat; animation: turn 600s steps(6000) infinite reverse; }
+  .sky > .atom { --far: var(--ar); background: var(--sky-atom) center / contain no-repeat; animation: turn 180s steps(1800) infinite; }
+  .sky.still > div { animation-play-state: paused; }
+}
+@keyframes turn { to { transform: rotate(360deg); } }
+/* behind the tables of the Results tab: the atom at the lower left */
+[data-look="brutalist"] main:has(.results) { --fx: calc(.94 * var(--ar)); }
+/* under a figure or a LaTeX table: the same sky, quieter, with the atom rising from the lower edge */
+[data-look="brutalist"] :is(.figure-tab, .latex-tab) > .center { background: linear-gradient(var(--veil), var(--veil)), var(--sky-rays) 50% calc(100% + 2300px) / 4600px no-repeat, var(--night); }
+[data-look="brutalist"] :is(.figure-tab, .latex-tab) > .center::before { content: ""; position: absolute; left: 50%; top: 100%; width: min(86%, 760px); aspect-ratio: 1;
+  transform: translate(-50%, -50%); background: var(--ember); mask: url("./plate/atom.svg") center / contain no-repeat; pointer-events: none; }
+/* in Spectrum, MCMC and LaTeX it rises at the lower right: the same atom, --in from the right edge to its nucleus, and the rays go with it */
+[data-look="brutalist"] .latex-tab > .center { --in: calc(.485 * min(760px, .86 * (100vw - var(--beside, 372px)))); background-position: 0 0, right calc(var(--in) - 2300px) bottom -2300px, 0 0; }
+[data-look="brutalist"] .latex-tab > .center::before { left: calc(100% - var(--in)); }
+@media (max-width: 980px) { [data-look="brutalist"] .latex-tab { --beside: 0px; } }        /* the panels lie one below the other */
+
+/* ---- slabs in front of it */
+[data-look="brutalist"] main > .page:not(.spane, :has(> .hint)), [data-look="brutalist"] :is(.figure-tab, .latex-tab) > :is(.left, .right) { background: var(--sheet); }
+[data-look="brutalist"] main > .page > .hint { background: var(--sheet); width: fit-content; margin: 0; padding: 16px 24px; }
+[data-look="brutalist"] .preview-bar { background: var(--sheet); padding: 8px 12px; margin-bottom: 12px; }
+[data-look="brutalist"] .center .warnlist { background: var(--sheet); margin: 0 0 12px; padding: 8px 12px 8px 28px; }
+[data-look="brutalist"] .slabs > .warnlist { margin: 0; padding: 12px 24px 12px 40px; }
+[data-look="brutalist"] .spane-content { padding-top: 18px; }                    /* clear of the shadow of the top slab */
+[data-look="brutalist"] * { scrollbar-color: var(--edge) transparent; }
+[data-look="brutalist"] .dot { border-color: var(--swatch-line); }
+
+/* ---- type */
+[data-look="brutalist"] :is(h1, h2, .brand, .tab.on, .section-toggle, .run-name, .run-chi) { font-stretch: 125%; }
+[data-look="brutalist"] h1 { font-size: 40px; font-weight: 900; letter-spacing: -.035em; line-height: 1; margin-bottom: 20px; }
+[data-look="brutalist"] h2 { font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+[data-look="brutalist"] .section { border-top: 5px solid var(--shaft); }
+[data-look="brutalist"] .section-toggle { font-size: 14px; font-weight: 800; letter-spacing: -.005em; padding: 10px 0; }
+[data-look="brutalist"] .run-name { font-size: 14.5px; font-weight: 750; letter-spacing: -.01em; }
+
+/* ---- the slab at the top; the open tab is an opening with daylight behind it */
+[data-look="brutalist"] .topbar { background: var(--slab); border-bottom: 0; align-items: stretch; padding-top: 0; min-height: var(--bar); position: relative; z-index: 5; box-shadow: 0 10px 0 var(--shadow); }
+[data-look="brutalist"] .brand { font-size: 15.5px; font-weight: 900; letter-spacing: -.02em; padding: 0; }
+[data-look="brutalist"] .topbar nav { gap: 0; }
+[data-look="brutalist"] .tab, [data-look="brutalist"] .tab.on { border: 0; margin: 0; padding: 0 16px; font-size: 14.5px; font-weight: 600; color: var(--ink); }
+[data-look="brutalist"] .topbar nav { min-height: var(--bar); }
+[data-look="brutalist"] .tab:hover { background: var(--pad); }
+[data-look="brutalist"] .tab.on { background: var(--accent); color: var(--on-accent); font-weight: 850; }
+[data-look="brutalist"] .tab.on:focus-visible { outline-color: var(--brick); }
+[data-look="brutalist"] .topbar :focus-visible { outline-offset: -4px; }
+[data-look="brutalist"] .look { align-self: center; margin: 6px 0 6px auto; border-color: var(--shaft); background: var(--shaft); }
+[data-look="brutalist"] .look button + button { border-left-color: var(--slab); }
+[data-look="brutalist"] .status { padding-bottom: 0; }
+[data-look="brutalist"] .local { color: var(--ink); }
+
+/* ---- controls */
+[data-look="brutalist"] .btn { border-width: 2px; padding: 3px 10px; font-weight: 600; }
+[data-look="brutalist"] .btn:hover:not(:disabled) { background: var(--hover); }
+[data-look="brutalist"] .btn.primary:not(:disabled) { background: var(--brick); border-color: var(--brick-edge); color: var(--on-brick); font-weight: 750; }
+[data-look="brutalist"] .btn.primary:hover:not(:disabled) { background: var(--brick-up); }
+[data-look="brutalist"] .btn.danger:hover:not(:disabled) { background: var(--bad-soft); }
+[data-look="brutalist"] :is(input[type="text"], input[type="number"], select, textarea, .seg, .cell, .gridsug) { border-width: 2px; }
+[data-look="brutalist"] .seg button.on { font-weight: 750; }
+[data-look="brutalist"] :is(.tag, .cell, .swatch, input[type="color"], .spane-rail, .spane-thumb) { border-radius: 0; }
+
+/* ---- runs: the list is a slab, its chosen run is sunk into it */
+[data-look="brutalist"] .runs-col { background: var(--sheet); padding: 22px 22px 14px; }
+[data-look="brutalist"] .runs-page.empty .runs-col { padding: 30px 34px; }
+[data-look="brutalist"] .run { border-top: 5px solid var(--shaft); border-left: 0; padding-left: 8px; }
+[data-look="brutalist"] .run.on { box-shadow: inset 8px 0 0 var(--accent); }
+[data-look="brutalist"] .runs-col > .run + .section { border-top: 5px solid var(--shaft); }
+[data-look="brutalist"] .run-chi { font-family: var(--ui); font-size: 22px; font-weight: 850; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+
+/* the level scheme's slab, and the nuclide standing on its roof */
+[data-look="brutalist"] .scheme-col { margin-top: var(--head); top: calc(var(--head) + 18px); width: var(--w); max-width: 100%; padding: 14px 24px 10px; background: var(--sheet); --cap: calc(var(--head) * .9); }
+[data-look="brutalist"] .scheme-col .nuclide { position: absolute; left: -6px; bottom: calc(100% + 11px); font-family: var(--ui); font-size: var(--cap); font-weight: 900; font-stretch: 125%;
+  line-height: .73; letter-spacing: -.055em; margin: 0; color: var(--cast);
+  text-shadow: 0 2px 0 var(--side), 0 4px 0 var(--side), 0 6px 0 var(--side), 0 8px 0 var(--side), 0 10px 0 var(--side), 0 12px 0 var(--side); }
+[data-look="brutalist"] .scheme-col .nuclide sup { font-size: .5em; vertical-align: .73em; letter-spacing: -.05em; margin-right: .05em; }
+[data-look="brutalist"] .scheme-col .of { display: block; }
+[data-look="brutalist"] .scheme-col .of::first-letter { text-transform: uppercase; }
+[data-look="brutalist"] .scheme-col .scheme svg { max-height: none; }
+
+/* ---- the facade */
+[data-look="brutalist"] .scheme .fin { display: inline; fill: var(--fin); stroke: var(--shaft); stroke-width: 5; }
+[data-look="brutalist"] .scheme .grid { stroke: var(--scale); }
+[data-look="brutalist"] .scheme .tick { fill: var(--ink); }
+[data-look="brutalist"] .scheme .jpi { font-weight: 700; }
+[data-look="brutalist"] .scheme .threshold line { stroke: var(--ink); opacity: .75; }
+[data-look="brutalist"] .scheme .threshold text { fill: var(--ink); }
+[data-look="brutalist"] .scheme .wash { fill: var(--shaft); opacity: .55; }
+[data-look="brutalist"] .scheme .bar { stroke: var(--accent); stroke-width: 5; }
+[data-look="brutalist"] .scheme .energy { font-weight: 600; paint-order: stroke; stroke: var(--sheet); stroke-width: 3px; }     /* clear of the threshold lines */
+[data-look="brutalist"] .scheme .level:is(:hover, :focus-visible, .on) .bar { stroke: var(--lit); stroke-width: 9; }
+[data-look="brutalist"] .scheme .level:is(:hover, :focus-visible, .on) .energy { fill: var(--lit); }
+
+/* a newly chosen run: its slits open one after the other, from the lowest energy up */
+[data-look="brutalist"] .fresh .bar { animation: slit .22s calc(var(--at) * .6s) steps(4) backwards; }
+[data-look="brutalist"] .fresh .energy { animation: slit-text .1s calc(var(--at) * .6s + .18s) steps(2) backwards; }
+@keyframes slit { from { stroke-width: 0; } }
+@keyframes slit-text { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { [data-look="brutalist"] .fresh :is(.bar, .energy) { animation: none; } }
+
+@media (max-width: 980px) {
+  [data-look="brutalist"] .topbar { padding-top: 0; }
+  [data-look="brutalist"] main { --w: 100%; --fx: 78vw; --ar: min(20vw, var(--head) * .92); }
+  [data-look="brutalist"] .scheme-col { position: relative; top: 0; }
+  [data-look="brutalist"] .tab, [data-look="brutalist"] .tab.on { padding: 0 9px; min-width: 0; }
+}

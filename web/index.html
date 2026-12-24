@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en" data-look="brutalist" data-tone="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <title>AZURE2 Plotter</title>
+    <script>
+      // dark or light before the first paint, so the other one never flashes (App.jsx keeps it afterwards)
+      let look = null;
+      try { look = JSON.parse(localStorage.getItem("azplot.look")); } catch { /* nothing saved */ }
+      if (look === "light" || look === "paper") document.documentElement.dataset.tone = "light";
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

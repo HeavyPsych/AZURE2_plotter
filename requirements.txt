@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+numpy
+scipy
+matplotlib==3.10.*    # 3.11 measures text differently: labels of the Spectrum tab touch
+mpmath
+arviz-stats==1.4.*   # statistics of MCMC chains (needs numpy 2 and scipy 1.16)
+plotly==6.3.1         # the 3D view uses internal parts of the plotly.js in it (3.1.1)

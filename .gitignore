@@ -1,0 +1,11 @@
+state/
+web/node_modules/
+web/dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+# private: figures saved in the app name folders and data files; where the real projects of the tests are; a poster that is not ours to share
+layouts/
+tests/local_projects.json
+world_nuclear.jpeg
