@@ -175,10 +175,16 @@ def test_a_new_run_written_over_the_old_file(f, cache):
     made_up = [chain.saved(a, "diagnosis", lambda: "old")]
     x, ll = made(2)
     write_samples(f, x, ll)
-    os.utime(f, ns=(1, 1))                                  # the same size, another time
+    os.utime(f, (1, 1))                                     # the same size, another time
     b = chain.open_chain(str(f))
-    assert np.array_equal(b.x, x) and len(list(cache.iterdir())) == 1
+    assert np.array_equal(b.x, x)
     assert made_up + [chain.saved(b, "diagnosis", lambda: "new")] == ["old", "new"]
+    if sys.platform != "win32":                             # Windows does not delete a file in use, and a is still open
+        assert len(list(cache.iterdir())) == 1
+    del a, b
+    os.utime(f, (2, 2))
+    chain.open_chain(str(f))
+    assert len(list(cache.iterdir())) == 1, "the copies of the older states are gone, on Windows too"
 
 
 def test_a_result_belongs_to_the_samples_it_was_made_from(f, cache):
@@ -186,7 +192,7 @@ def test_a_result_belongs_to_the_samples_it_was_made_from(f, cache):
     write_samples(f, *made(1))
     old = chain.open_chain(str(f))
     write_samples(f, *made(2))
-    os.utime(f, ns=(1, 1))
+    os.utime(f, (1, 1))
     assert chain.saved(old, "diagnosis", lambda: "old") == "old"
     new = chain.open_chain(str(f))
     assert old.key != new.key and chain.saved(new, "diagnosis", lambda: "new") == "new"
@@ -202,11 +208,11 @@ def test_the_parameter_file_is_kept_with_the_samples(f, cache):
     assert chain.open_chain(str(f)).param == [("energy_1", 15.0, 0.0)]
     beside.write_text("  energy_1   1.6000000e+01   0.0000000e+00\n", encoding="utf-8")
     assert chain.open_chain(str(f)).param == [("energy_1", 15.0, 0.0)], "the copy"
-    os.utime(f, ns=(1, 1))
+    os.utime(f, (1, 1))
     c = chain.open_chain(str(f))
-    assert c.param == [("energy_1", 16.0, 0.0)] and c.written == pytest.approx(1e-9)
+    assert c.param == [("energy_1", 16.0, 0.0)] and c.written == 1
     beside.unlink()
-    os.utime(f, ns=(2, 2))
+    os.utime(f, (2, 2))
     assert chain.open_chain(str(f)).param is None
 
 

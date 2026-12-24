@@ -12,7 +12,7 @@ import mcmc_api
 import server
 from azplot import chain, chain_fig, chain_stats
 from azplot import run as run_module
-from tests.made_chain import gauss_chain, write_run, write_samples
+from tests.made_chain import gauss_chain, write_run, write_samples, saved_late
 
 LEVELS = [(0.5, 1, 10.365, 1, [(1, 0.5, 1, 0, 5.0), (2, 0.5, 2, 0, 0.0)]),
           (1.5, -1, 12.5, 1, [(1, 0.5, 2, 0, 0.0), (2, 1.5, 2, 0, -3.0), (2, 0.5, 1, 0, 2.0)])]
@@ -168,13 +168,13 @@ def test_names_stay_after_the_deck_is_edited(client, run):
     os.remove(run["deck"])
     assert info()["params"] == first, "nor when it is gone"
     write_run(os.path.dirname(run["out"]), run["x"], run["ll"], [LEVELS[0], (1.5, -1, 12.9, 1, LEVELS[1][4])])
-    os.utime(run["file"], ns=(2, 2))
+    os.utime(run["file"], (2, 2))
     # another run over the old one, whose level is elsewhere: the names that were kept are not its names
     edit_deck(run["deck"], " 12.9 1 ", " 12.5 1 ")
     moved = [LEVELS[0], (1.5, -1, 13.0, 1, LEVELS[1][4])]
     write_run(os.path.dirname(run["out"]), run["x"], run["ll"], moved)
     edit_deck(run["deck"], " 13.0 1 ", " 12.5 1 ")
-    os.utime(run["file"], ns=(1, 1))
+    os.utime(run["file"], (1, 1))
     opened(client, run["id"])
     assert info()["params"][1]["label"] == "13 MeV, channel 2"
 
@@ -229,7 +229,7 @@ def test_a_deck_of_amplitudes_that_was_saved_after_the_run(client, tmp_path):
     client.post("/api/runs", json={"output_dir": out, "deck": deck, "label": "F"})
     cid = client.get("/api/mcmc/chains").json()[0]["id"]
     opened(client, cid)
-    os.utime(deck)
+    saved_late(deck, out + "/samples.mcmc")
     i = info_of(client, cid)
     assert i["params"][1]["l"] == 2 and len(i["notes"]) == 1 and "saved after this chain" in i["notes"][0] and "cannot show" in i["notes"][0]
     os.utime(deck, (1, 1))
@@ -335,7 +335,7 @@ def test_choose_another_deck(client, run, tmp_path):
     assert info()["params"][1]["label"] == "12.5 MeV, channel 2"
     c = client.patch(f"/api/mcmc/chains/{run['id']}", json={"deck": str(right)}).json()
     assert c["deck"] == str(right) and info()["params"][1]["label"] == "12.5 MeV 3/2-, a0, ℓ = 2, s = 1.5" and info()["notes"] == []
-    os.utime(right)
+    saved_late(right, run["file"])
     assert info()["notes"] == [], "it was seen before that date, and is the same"
     broken = tmp_path / "broken.azr"
     broken.write_text("<config>\n", encoding="utf-8")
@@ -714,15 +714,15 @@ def test_the_note_on_a_late_deck_names_what_was_not_checked(client, tmp_path):
     levels = [(0.5, 1, 10.365, 1, [(1, 0.5, 0, 0, 5e3), (3, 0.5, 1, 0, 0.5)])]
     x, ll = gauss_chain(np.random.default_rng(1), [5e3, 0.5], np.diag([1e4, 1e-4]), 12, 100)
     out, deck = write_run(tmp_path / "f", x, ll, levels)
-    os.utime(deck)
+    saved_late(deck, out + "/samples.mcmc")
     note, = info_of(client, added(client, out, deck, "F"))["notes"]
     assert "cannot be checked" in note and "gamma" in note
     out, deck = write_run(tmp_path / "g", x[..., :1], ll, [(0.5, 1, 10.365, 1, [(1, 0.5, 0, 0, 5e3)])])
-    os.utime(deck)
+    saved_late(deck, out + "/samples.mcmc")
     note, = info_of(client, added(client, out, deck, "G"))["notes"]
     assert "cannot be checked" in note and "gamma" not in note
     out, deck = write_run(tmp_path / "h", x[..., 1:], ll, [(0.5, 1, 10.365, 1, [(1, 0.5, 0, 1, 5e3), (3, 0.5, 1, 0, 0.5)])])
-    os.utime(deck)
+    saved_late(deck, out + "/samples.mcmc")
     note, = info_of(client, added(client, out, deck, "H"))["notes"]
     assert "do give the widths" not in note and "check the pairs" in note
 

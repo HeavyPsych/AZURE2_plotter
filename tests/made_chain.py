@@ -145,3 +145,9 @@ def write_run(folder, x, ll, levels, *, prior=None, reduced=False, norms=(), shi
     when = os.path.getmtime(os.path.join(out, "samples.mcmc")) - 60          # the deck was saved before the run
     os.utime(deck, (when, when))
     return out, deck
+
+
+def saved_late(deck, samples):
+    """The deck was saved a minute after the last sample. Setting it to "now" is not enough: Windows can give both files the same time."""
+    when = os.path.getmtime(samples) + 60
+    os.utime(deck, (when, when))
