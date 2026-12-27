@@ -639,3 +639,39 @@ def test_limits_go_only_to_panels_with_the_same_axis():
     assert got["limits"] == [[new, [0, 5]], [old, [0, 5]], [new, [3, 4]], [new, [3, 4]], [old, [3, 4]]]
     assert got["both"] == [[new, [0, 5]]] * 5
     assert got["axes"] == [[old, [3, 4]], [None, [3, 4]], [old, None], [old, None], [None, None]]
+
+
+SETS = """const D = (e, o = {}) => ({ isdiff: 4, angle: 90, dist: true, theta_range: [16, 167], elab_range: [e, e], order: 1, ...o }),
+  A = (t, o = {}) => ({ isdiff: 1, angle: t, dist: false, elab_range: [0.5, 2], order: 2, ...o }), I = { isdiff: 0, angle: 0, dist: false, order: 3 };"""
+
+
+def test_the_axis_and_the_corner_text_that_suit_the_data_sets():
+    got = js("layout.js", SETS + """
+      return { axis: [[D(1.95), D(2.5)], [D(1.95), A(90)], [A(90)], [I], []].map(m.axisFor),
+        corner: [D(1.949), D(2.5), A(150), A(47.1885, { isdiff: 4 }), I].map(m.cornerText), energy: m.energyText(D(1.949)) };""")
+    assert got["axis"] == ["angle", None, None, None, None]
+    assert got["corner"] == [r"$E_\mathrm{lab} = 1.95$ MeV", r"$E_\mathrm{lab} = 2.50$ MeV", r"$150^\circ$", r"$47.1885^\circ$", ""]
+    assert got["energy"] == got["corner"][0]
+
+
+def test_a_panel_takes_the_axis_of_what_it_gets():
+    """A copy of a panel against energy that gets a distribution goes to the angle, and back; limits, log scale and title of the other axis are dropped"""
+    got = js("layout.js", SETS + """
+      const e = { x_bottom: "Elab", xlim: [1, 2], xlog: true, xlabel: "own", x_top: "Ecm", ylog: true }, a = { ...e, x_bottom: "angle" };
+      return [[e, [D(1)]], [e, [A(90)]], [e, [D(1), A(90)]], [a, [A(90)]], [a, [D(1)]], [a, [D(1), A(90)]], [e, []]].map(([p, s]) => { const q = m.axisOfSets(p, s, "Ex"); return [q.x_bottom, q.xlim, q.xlog, q.xlabel, q.x_top, q.ylog]; });""")
+    kept, new = [[1, 2], True, "own", "Ecm", True], [None, False, "auto", "Ecm", True]
+    assert got == [["angle", *new], ["Elab", *kept], ["Elab", *kept], ["Ex", *new], ["angle", *kept], ["Ex", *new], ["Elab", *kept]]
+
+
+def test_no_energy_is_read_off_an_angle_axis():
+    got = js("layout.js", """const ax = { x_bottom: "angle", threshold: 7, lab_factor: 1.1 };
+      return [m.frames(90, ax), m.frames(1, { ...ax, x_bottom: "Ecm" }).Ex, m.FRAME_LABELS.angle];""")
+    assert got == [None, 8, "Angle (c.m.)"]
+
+
+def test_distributions_stand_in_the_order_of_their_energies():
+    got = js("layout.js", SETS + """
+      const key = (f) => ({ file: f, entrance: 1, exit: 1, angle: 90 }), G = [D(2.5, { order: 1, file: "a", segment_key: key("a") }), D(0.9, { order: 2, file: "z", segment_key: key("z") }), A(60, { order: 3, file: "c", segment_key: key("c") })];
+      const series = G.map((g) => ({ run: "r", kind: "data", segment: g.order, segment_key: g.segment_key }));
+      return [G.slice().sort(m.segmentTies).map((g) => g.file), m.sortSeries(series, { r: { segments: G } }, ["#000"]).map((s) => s.segment)];""")
+    assert got == [["c", "z", "a"], [3, 2, 1]]

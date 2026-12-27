@@ -485,7 +485,7 @@ class _Builder:
         self.F = lay["figure"]
         self.s = float(scale or 1.0)
         self.warnings, self.traces, self.frames = [], [], []
-        self.warnings += render.with_extraps(lay, get_run, channel_views=True) + render.fits_only(lay)
+        self.warnings += render.with_extraps(lay, get_run, channel_views=True) + render.fit_to_axis(lay, get_run, channel_views=True) + render.fits_only(lay)
         render.one_per_source(lay, get_run)
         self.show_data = bool(self.F.get("show_data", True))
         self.shapes, self.annotations, self.sliders, self.menus = [], [], [], []
@@ -576,7 +576,7 @@ class _Builder:
         first, last, bottom = (bool(cells) and not any(cell[k] == at for cell in flat) for k, at in ((1, 0), (1, cols - 1), (0, rows - 1)))
         tick, lab, base = self.A2["tick"], self.A2["title"], self.pt(F["font_size"])
         more, more_tick = self.A2["more"], self.A2["tick_gap"]      # gaps chosen under "Axes", beyond the usual ones
-        shared_x = F["sharex"] not in (None, "none", False)
+        shared_x = F["sharex"] not in (None, "none", False) and len({render.against_angle(p) for _, p in cells.values()}) < 2
         shared_y = F["sharey"] not in (None, "none", False)
         any_title = any(render.shown_title(p) for _, p in cells.values())
         any_top = any(p["x_top"] for _, p in cells.values() if p.get("view") not in VIEWS3D)
@@ -749,7 +749,7 @@ class _Builder:
 
     def _share(self, twod):
         for kind in ("x", "y"):
-            for cells in render.share_groups(self.F, kind, twod):
+            for cells in render.share_groups(self.F, kind, {cell: self.cells[cell][1] for cell in twod}):
                 for cell in cells[1:]:
                     self.axis(twod[cell][kind])["matches"] = twod[cells[0]][kind]
         for ax in twod.values():           # a residual strip shares its panel's x axis
@@ -890,12 +890,15 @@ class _Builder:
             got = render._series_arrays(run, s, W)
             if got is None:
                 continue
+            if s.get("_out"):       # its colour is taken, so that the others keep theirs
+                auto_color += 1
+                continue
             entr, obs, b, kind = got
             yf = 1.0 if obs in render.NO_S_FACTOR else yf_panel
             if kin is None:
                 kin = run.kinematics(entr)
                 obs0, ref_entr = obs, (run.output_dir, entr)
-            elif (run.output_dir, entr) != ref_entr:
+            elif (run.output_dir, entr) != ref_entr and not render.against_angle(p):
                 k2 = run.kinematics(entr)
                 if abs(k2.lab_factor - kin.lab_factor) > 1e-9 or abs(k2.threshold - kin.threshold) > 1e-9:
                     W.append(f"panel ({r},{c}) mixes entrance channels; the energy axes use the first series' pair")
@@ -903,8 +906,10 @@ class _Builder:
             auto_color += 1
             if (kind == "data" and not self.show_data) or s.get("_off"):
                 continue        # hidden; skipped after taking its colour, as matplotlib does
-            x = np.asarray(kin.from_ecm(p["x_bottom"], b[:, 0]), float)
+            x = render.x_values(p, kin, b, f"panel ({r},{c})", W)
             xs_seen.append(x)
+            at = "E = %{x:.5g} MeV" if not render.against_angle(p) else \
+                f"E<sub>lab</sub> = {np.mean(run.kinematics(entr).from_ecm('Elab', b[:, 0])):.5g} MeV<br>θ<sub>c.m.</sub> = %{{x:.4g}}°"
             label = tex_to_plotly(s["label"], W, f"panel ({r},{c}) legend label") if s["label"] not in (None, "") else None
             show = bool(s["in_legend"]) and self._show_in_legend(legend, label, i)
             common = dict(xaxis=ax["x"], yaxis=ax["y"], opacity=float(s["alpha"]), legendrank=1000 + self.rank + k,
@@ -934,7 +939,7 @@ class _Builder:
                 if DASH.get(s["ls"]):
                     line["dash"] = DASH[s["ls"]]
                 t = dict(type="scatter", mode="lines", x=_vals(x[order]), y=_vals(y), line=line, **common,
-                         hovertemplate=f"<b>%{{fullData.name}}</b><br>E = %{{x:.5g}} MeV<br>%{{y:.4g}} {unit}<extra></extra>")
+                         hovertemplate=f"<b>%{{fullData.name}}</b><br>{at}<br>%{{y:.4g}} {unit}<extra></extra>")
                 if DASH.get(s["ls"]) is None:
                     t["mode"] = "none"
                 staged.append((4 if s["zorder"] is None else s["zorder"], [t]))
@@ -948,7 +953,7 @@ class _Builder:
                 upper = dict(type="scatter", mode="lines", x=xo, y=_vals(y + dy), fill="tonexty",
                              fillcolor=_rgba(color, s["band_alpha"]), line=dict(width=0, color=_rgba(color)),
                              customdata=_vals(np.column_stack([y, dy])),
-                             hovertemplate=(f"<b>%{{fullData.name}}</b><br>E = %{{x:.5g}} MeV<br>"
+                             hovertemplate=(f"<b>%{{fullData.name}}</b><br>{at}<br>"
                                             f"%{{customdata[0]:.4g}} ± %{{customdata[1]:.3g}} {unit}<extra></extra>"),
                              **dict(common, opacity=1.0))
                 group = [lower, upper]
@@ -1027,7 +1032,7 @@ class _Builder:
         yl = auto_y if p["ylabel"] == "auto" else tex_to_plotly(p["ylabel"], W, f"panel ({r},{c}) y label")
         bottom = self.axis(ax["xr"]) if "xr" in ax else X
         inner_x = self.F["sharex"] not in (None, "none", False) and r < self.rows - 1 and (r + 1, c) in self.cells \
-            and self.cells[(r + 1, c)][1].get("view", "2d") == "2d"
+            and self.cells[(r + 1, c)][1].get("view", "2d") == "2d" and render.against_angle(self.cells[(r + 1, c)][1]) == render.against_angle(p)
         inner_y = self.F["sharey"] not in (None, "none", False) and c > 0 and (r, c - 1) in self.cells \
             and self.cells[(r, c - 1)][1].get("view", "2d") == "2d"
         if "xr" in ax:

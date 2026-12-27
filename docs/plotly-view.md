@@ -96,6 +96,9 @@ AZURE2 writes the fit only at the energies of the data. A surface over all energ
 channel, with **Extrapolation (.extrap)** ticked. Without them, energies where fewer than two angles were measured stay empty,
 and a warning says so.
 
+Data at 90° in the lab and at 90° c.m. are two angles, each with its own curve and slider step. Angular distributions (one energy, many
+angles) are left out of these views, with a note: [draw them against angle](user-guide.md#angular-distributions).
+
 θ_c.m. of one deck angle can change with energy. The surface and the smooth heat map follow it point by point. With straight
 lines, the rows of the heat map sit at the mean angle, and a warning appears when the spread is over 0.5°.
 

@@ -34,8 +34,8 @@ share does not contain your user name. A file you download from the page has the
   },
   "panels": [{
     "row": 0, "col": 0, "quantity": "xs|S", "y_unit": null,   // b|mb|ub or MeV b|keV b
-    "x_bottom": "Ex|Ecm|Elab", "x_top": "Ecm|Ex|Elab|null",
-    "xlim": null, "ylim": null, "xlog": false, "ylog": false,  // xlim is in the bottom frame
+    "x_bottom": "Ex|Ecm|Elab|angle", "x_top": "Ecm|Ex|Elab|null",   // angle: θ_c.m., for angular distributions; x_top is not used then
+    "xlim": null, "ylim": null, "xlog": false, "ylog": false,  // xlim is in the unit of the bottom axis
     "xlabel": "auto", "ylabel": "auto", "toplabel": "auto",
     "title": "", "title_show": true,                          // false hides the title and keeps its text
     "text": {"s": "$150^\\circ$", "x": 0.95, "y": 0.95, "ha": "right", "va": "top",   // the panel label

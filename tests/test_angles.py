@@ -99,3 +99,153 @@ def test_a_channel_with_distributions_only_says_so(tmp_path):
     for C in (dict(run="r"), dict(run="r", entrance=1, exit=1)):
         warnings = plotly_fig.build_plotly(dict(panels=[dict(row=0, col=0, view="slider", channel=C, series=[])], runs={"r": {}}), {"r": run}.get)[1]["warnings"]
         assert any("2 angular distributions" in w for w in warnings), warnings
+
+
+# ------------------------------------------------------------------ plots against angle, in matplotlib and Plotly alike
+def against_angle(*series, **more):
+    return M.panel(*series, x_bottom="angle", **more)
+
+
+def test_a_distribution_against_angle(tmp_path):
+    mixed = TH[[3, 0, 6, 1, 5, 2, 4]]                       # not in the order of the angles
+    run = M.made_run(tmp_path, [(ad("a.dat"), dist(1.95, mixed))])
+    for points, lines, ylab, xlab, warnings in M.drawn(against_angle(1), run):
+        (x, y, err), (fx, fy) = points[0], lines[0]
+        assert sorted(x) == pytest.approx(sorted(TH)) and list(fx) == pytest.approx(sorted(TH))         # the fit goes from angle to angle
+        want = 1000 * (0.3 + 0.1 * np.cos(np.radians(fx)))                  # b/sr -> mb/sr
+        assert fy == pytest.approx(want, rel=1e-6) and np.interp(x, fx, fy) + 10 == pytest.approx(y, rel=1e-6) and err == pytest.approx(np.full(7, 10))
+        assert "theta" in xlab or "θ" in xlab
+        assert "deg" in xlab and "Omega" in ylab.replace("Ω", "Omega") and warnings == []
+
+
+def test_s_factor_residuals_and_two_energies_against_angle(run):
+    lay = against_angle(1, 2, quantity="S", residual=dict(show=True))
+    for points, lines, ylab, _, warnings in M.drawn(lay, run):
+        assert len(points) == len(lines) == 2 and "S-factor" in ylab and warnings == []
+        s = run.block(1)[0][:, 7]
+        assert sorted(points[0][1]) == pytest.approx(sorted(s), rel=1e-6)
+    fig = plotly_fig.build_plotly(lay, {"r": run}.get)[0]
+    strip = [t for t in fig["data"] if t.get("yaxis") == "y2" and t["mode"] == "markers"]
+    assert strip[0]["x"] == pytest.approx(TH) and strip[0]["y"] == pytest.approx([1] * 7)
+
+
+def test_no_top_axis_and_no_levels_against_angle(run):
+    R = dict(show=True, run="r")
+    lay = against_angle(1, x_top="Ecm", resonances=R)
+    for got in M.drawn(lay, run):
+        assert got[4] == []
+    with render._Style(lay):
+        meta = render.build_figure(lay, {"r": run}.get)[1]
+        ax = meta["axes"][0]
+        assert ax["x_top"] is None and not ax["ax"].child_axes and len(ax["ax"].get_lines()) == len(ax["ax"].containers[0].lines[1]) + 2
+    fig, info = plotly_fig.build_plotly(lay, {"r": run}.get)
+    assert info["panels"][0]["top"] is None and info["panels"][0]["x_bottom"] == "angle" and not fig["layout"].get("shapes")
+    assert lay["panels"][0]["x_top"] == "Ecm" and lay["panels"][0]["resonances"] == R             # a change back finds them again
+
+
+def test_sets_at_one_angle_are_left_out_of_a_panel_against_angle(run):
+    R = dict(show=True, run="r")
+    for series, n in (((3, 1, 5), 1), ((3, 5), 0)):
+        for points, lines, ylab, _, warnings in M.drawn(against_angle(*series, residual=dict(show=True), resonances=R), run):
+            assert len(points) == len(lines) == n and "Omega" in ylab.replace("Ω", "Omega")
+            told = [w for w in warnings if "p0 lab90.dat 90°" in w and "p0 lab60.dat 60°" in w and "one angle" in w and "panel (0,0)" in w]
+            assert len(told) == 1, warnings
+
+
+def test_a_distribution_on_an_energy_axis_says_which_setting_to_change(run):
+    for points, lines, _, _, warnings in M.drawn(M.panel(1, 3), run):
+        assert len(points) == 2 and np.ptp(points[0][0]) < 1e-9
+        assert [w for w in warnings if "AD1.dat 1.95 MeV" in w and "Angle (c.m.)" in w and "lab90" not in w], warnings
+
+
+def test_zero_degrees_on_a_log_axis(tmp_path):
+    run = M.made_run(tmp_path, [(ad("a.dat", 0, 170), dist(1.95, np.array([0, 10, 20, 90.0])))])
+    for points, lines, _, _, warnings in M.drawn(against_angle(1, xlog=True), run):
+        assert np.nanmin(points[0][0]) == 10 and np.nanmin(lines[0][0]) == 10
+        assert len([w for w in warnings if "log" in w and "panel (0,0)" in w]) == 1, warnings
+    for *_, warnings in M.drawn(against_angle(1), run):
+        assert warnings == []
+
+
+def grid(*kinds, **figure):
+    """One column of panels, against angle ("a") or energy ("e")"""
+    out = [dict(M.panel(1 if k == "a" else 3, x_bottom="angle" if k == "a" else "Ex")["panels"][0], row=r) for r, k in enumerate(kinds)]
+    return dict(figure=dict(dict(rows=len(kinds), cols=1), **figure), panels=out)
+
+
+def x_axes(lay, run):
+    """[(axis title or "", range)] of the panels, from matplotlib and from Plotly"""
+    with render._Style(lay):
+        meta = render.build_figure(lay, {"r": run}.get)[1]
+        mpl = [(a["ax"].get_xlabel(), a["ax"].get_xlim()) for a in meta["axes"]], meta["warnings"]
+    fig, info = plotly_fig.build_plotly(lay, {"r": run}.get)
+    axes = [fig["layout"]["xaxis" + p["x"][1:]] for p in info["panels"]]
+    return mpl, ([((a.get("title") or {}).get("text") or "", a["range"]) for a in axes], info["warnings"])
+
+
+def test_angle_and_energy_never_share_an_axis(run):
+    for axes, _ in x_axes(grid("a", "e", "a", sharex="all"), run):
+        (a, ra), (e, re_), (b, rb) = axes
+        assert tuple(ra) == tuple(rb) and ra[1] > 150 and re_[1] < 10
+        assert "deg" in a and "MeV" in e and "deg" in b                    # the panel below has another axis: each needs its title
+    for axes, _ in x_axes(grid("a", "a", sharex="col"), run):
+        assert axes[0][0] == "" and "deg" in axes[1][0]
+
+
+def test_a_common_x_label_needs_one_kind_of_axis(run):
+    for axes, warnings in x_axes(grid("a", "e", supxlabel="auto"), run):
+        assert "deg" in axes[0][0] and "MeV" in axes[1][0] and any("common x label" in w for w in warnings)
+    for axes, warnings in x_axes(grid("a", "a", supxlabel="auto"), run):
+        assert axes[0][0] == axes[1][0] == "" and warnings == []
+    fig = plotly_fig.build_plotly(grid("a", "a", supxlabel="auto"), {"r": run}.get)[0]
+    assert [a["text"] for a in fig["layout"]["annotations"] if "deg" in a["text"]]
+
+
+def test_the_same_distribution_of_two_runs(tmp_path):
+    runs = {k: M.made_run(tmp_path / k, [(ad("a.dat"), dist(1.95, fit=np.full(7, v), data=np.full(7, 0.3)))], label=k) for k, v in (("r", 0.2), ("q", 0.4))}
+    lay = against_angle(1, dict(run="q", kind="fit", segment=1, label="q"))
+    for points, lines, _, _, warnings in M.drawn(lay, runs):
+        assert len(points) == 1 and [l[1][0] for l in lines] == pytest.approx([200, 400]) and warnings == []
+
+
+# ------------------------------------------------------------------ calculated curves over the angles
+def test_calculated_curves_over_the_angles_of_one_energy(tmp_path):
+    """The second set has no curve at its energy; the third curve is at one angle"""
+    fine = np.linspace(10, 170, 33)
+    ext = lambda e, th, v: M.block(e, th, v, 0, 0)[:, :5]
+    tests = ["1 1 1 1.95 1.95 0 10 170 5 5", "1 1 1 0.5 1.7 0.1 90 90 0 5"]
+    run = M.made_run(tmp_path, [(ad("a.dat"), dist(1.95)), (ad("b.dat"), dist(1.5))], tests=tests,
+                     extraps={(1, 1): [ext(np.full(33, 1.95 / LAB), fine, 0.3 + 0.1 * np.cos(np.radians(fine))), ext(np.linspace(0.5, 1.7, 13) / LAB, 90, 0.2)]})
+    assert [t["dist"] for t in run.extrap_blocks()] == [True, False] and "(1.95 MeV lab)" in run.extrap_blocks()[0]["label"]
+    for points, lines, _, _, warnings in M.drawn(against_angle(1, 2, extrap=dict(show=True)), run):
+        assert sorted(len(l[0]) for l in lines) == [7, 7, 33] and len(warnings) == 1 and "b.dat 1.50 MeV" in warnings[0] and "energy" in warnings[0], warnings
+    for points, lines, _, _, warnings in M.drawn(against_angle(dict(kind="extrap", test=1, label="x"), dict(kind="extrap", test=2, label="y")), run):
+        assert [len(l[0]) for l in lines] == [33] and len(warnings) == 1 and "one angle" in warnings[0], warnings
+    X = dict(show=True, emin=1.0, emax=3.0)                 # an energy range without its own frame: this panel has no energy axis to take it from
+    for _, lines, _, _, _ in M.drawn(against_angle(1, extrap=X), run):
+        assert len(lines) == 2 or len(lines) == 1
+
+
+def test_the_hover_of_a_distribution_has_angle_and_energy(run):
+    fig = plotly_fig.build_plotly(against_angle(1), {"r": run}.get)[0]
+    for t in fig["data"]:
+        if t.get("x"):
+            assert "θ" in t["hovertemplate"] and ("1.949" in t["hovertemplate"] or "customdata[2]" in t["hovertemplate"]) and "E = %{x" not in t["hovertemplate"]
+
+
+def test_a_channel_view_with_the_angle_as_its_bottom_axis_keeps_an_energy(run):
+    lay = dict(panels=[dict(row=0, col=0, view="slider", x_bottom="angle", channel=dict(run="r", entrance=1, exit=1), series=[])], runs={"r": {}})
+    fig, info = plotly_fig.build_plotly(lay, {"r": run}.get)
+    assert "MeV" in fig["layout"]["xaxis"]["title"]["text"] and info["panels"][0]["x_bottom"] == "Ex"
+
+
+def test_an_empty_panel_does_not_take_the_common_x_label_away(run):
+    """Fill grid with three distributions leaves the fourth cell with a panel against E_x, without anything in it"""
+    lay = grid("a", "a", supxlabel="auto")
+    lay["figure"]["rows"] = 3
+    lay["panels"] += [dict(row=2, col=0, x_bottom="Ex", series=[]), dict(M.panel(3)["panels"][0], row=7)]       # empty, and outside the grid
+    with render._Style(lay):
+        fig, meta = render.build_figure(lay, {"r": run}.get)
+        assert "deg" in fig._supxlabel.get_text() and not any("common x label" in w for w in meta["warnings"])
+    fig, info = plotly_fig.build_plotly(lay, {"r": run}.get)
+    assert [a for a in fig["layout"]["annotations"] if "deg" in a["text"]] and not any("common x label" in w for w in info["warnings"])

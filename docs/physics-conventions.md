@@ -20,6 +20,8 @@ What the numbers in the app mean, and how it reads AZURE2's files.
 - **Energy frames:**
   - $E_x$ = $E_\mathrm{cm}$ + $S_\mathrm{entrance}$, where S_entrance is the separation energy plus the excitation energy of the entrance pair;
   - E_lab = E_cm (m1 + m2)/m2, with the light particle as the beam.
+- **Angles:** θ_c.m. on an axis is the angle AZURE2 writes for each point, at its energy. An angle is called lab only if the deck gives it as one (isDiff 1).
+  The energy in the name of an angular distribution is the mean E_lab of its points.
 - **Formal Wigner limit:** γ_W² = 3ħ²c²/(2μc²a²), with μ in atomic mass units (931.494 MeV).
   - $θ^2 = \gamma^2_{int}/\gamma^2_{W}$.
 - **Observed limit:**

@@ -296,7 +296,7 @@ function Extrapolation({ p, set, meta, view, flat, mode, shown, onShow, onRangeA
   const X = { ...meta.defaults.panel.extrap, ...(p.extrap || {}) };
   const setX = (k, v) => set("extrap", { ...X, [k]: v });
   // the energy the limits are in is written down with them: another bottom axis later does not move the range
-  const frame = X.eframe || p.x_bottom;
+  const frame = X.eframe || (p.x_bottom === "angle" ? "Ex" : p.x_bottom);
   const setE = (k, v) => set("extrap", { ...X, eframe: frame, [k]: v });
   const limited = X.emin != null || X.emax != null;
   const byHand = p.series.some((s) => s.kind === "extrap");
@@ -415,7 +415,7 @@ function Resonances({ p, set, meta, runs, layoutRuns }) {
 export default function PanelEditor({ p, index, meta, runs, segs, loadSegs, layoutRuns, renderer, view3d, dataShown, extrapMode, extrapShown, onExtrapShow, onExtrapRange, onExtrapSeries, onFlatten,
   onChange, onAddSeries, onClear, onDelete }) {
   const set = (k, v) => onChange({ ...p, [k]: v });
-  const view = p.view || "2d";
+  const view = p.view || "2d", angle = view === "2d" && p.x_bottom === "angle";
   const setView = (v) => {
     const C = { ...meta.defaults.panel.channel, ...(p.channel || {}) };
     // a channel view needs a run: take the first series' run, else the first registered one
@@ -511,13 +511,15 @@ export default function PanelEditor({ p, index, meta, runs, segs, loadSegs, layo
         {(view === "2d" || view === "slider") && <Row label="Log scale"><Check value={p.ylog} onChange={(v) => set("ylog", v)} /></Row>}
         <Row label="Label"><Text live={400} value={p.ylabel} onChange={(v) => set("ylabel", v || "auto")} width="16em" placeholder="auto" /></Row>
       </Section>
-      <Section title="X axes (energy frames)">
-        <Row label="Bottom axis"><Sel value={p.x_bottom} options={FRAME_OPTS} onChange={(v) => onChange({ ...p, x_bottom: v, xlim: null })} /></Row>
-        <Row label="Top axis"><Sel value={p.x_top} options={[[null, "none"], ...FRAME_OPTS]} onChange={(v) => set("x_top", v)} /></Row>
+      <Section title="X axes">
+        <Row label="Bottom axis" title="an energy, or the angle for angular distributions (measured at one energy)">
+          <Sel value={view !== "2d" && p.x_bottom === "angle" ? "Ex" : p.x_bottom} options={view === "2d" ? [...FRAME_OPTS, ["angle", FRAME_LABELS.angle]] : FRAME_OPTS}
+            onChange={(v) => onChange({ ...p, x_bottom: v, xlim: null })} /></Row>
+        {!angle && <Row label="Top axis"><Sel value={p.x_top} options={[[null, "none"], ...FRAME_OPTS]} onChange={(v) => set("x_top", v)} /></Row>}
         <Row label="Limits" title="in the bottom-axis frame"><Range value={p.xlim} onChange={(v) => set("xlim", v)} /></Row>
         <Row label="Log scale"><Check value={p.xlog} onChange={(v) => set("xlog", v)} /></Row>
         <Row label="Bottom label"><Text live={400} value={p.xlabel} onChange={(v) => set("xlabel", v || "auto")} width="16em" placeholder="auto" /></Row>
-        {p.x_top && <Row label="Top label"><Text live={400} value={p.toplabel} onChange={(v) => set("toplabel", v || "auto")} width="16em" placeholder="auto" /></Row>}
+        {p.x_top && !angle && <Row label="Top label"><Text live={400} value={p.toplabel} onChange={(v) => set("toplabel", v || "auto")} width="16em" placeholder="auto" /></Row>}
       </Section>
       <Section title="Panel legend" open={false}>
         <Row label="Panel legend" title="used when the figure's Legend is set to 'in each panel'">
@@ -527,9 +529,11 @@ export default function PanelEditor({ p, index, meta, runs, segs, loadSegs, layo
         </Row>
         <p className="hint">Legend entries: click a series above and edit its “Legend label”.</p>
       </Section>
-      <Section title="Resonance markers" open={p.resonances.show}>
-        <Resonances p={p} set={set} meta={meta} runs={runs} layoutRuns={layoutRuns} />
-      </Section>
+      {!angle && (
+        <Section title="Resonance markers" open={p.resonances.show}>
+          <Resonances p={p} set={set} meta={meta} runs={runs} layoutRuns={layoutRuns} />
+        </Section>
+      )}
       <Section title="Residual strip" open={p.residual.show}>
         <Row label="Show"><Check value={p.residual.show} onChange={(v) => set("residual", { ...p.residual, show: v })} /></Row>
         {p.residual.show && (

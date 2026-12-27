@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { getJSON, postBlob, postJSON, sendJSON, downloadBlob, downloadText } from "./api.js";
 import { useHistory, useLocalStorage } from "./hooks.js";
 import {
-  MANY_SETS, addRunFits, angleColors, anyExtrap, applyGrid, aroundCell, clone, completeLayout, copyToAll, dataSets, diffAngle, drawable, embedRuns, extrapMode, extrapShown, filledPanels, inGrid,
+  MANY_SETS, addRunFits, angleColors, anyExtrap, applyGrid, aroundCell, axisOfSets, clone, completeLayout, copyToAll, cornerText, dataSets, diffAngle, drawable, embedRuns, extrapMode, extrapShown, filledPanels, inGrid,
   legendsTooWide,
   newLayout, newPanel, newSeries, oneLegend, outputStamp, panelIndexAt, removeRunFits, runFits, setExtrapRange, setPanelExtrap, styleRunFits, suggestGrids, updatePanel,
 } from "./layout.js";
@@ -260,7 +260,9 @@ export default function FigureTab({ meta, runs, active = true }) {
     const n = k0 + chosen.length;
     const add = chosen.flatMap((g, k) => makeSeries(runId, g, kinds, k0 + k, n));
     tests.forEach((t) => add.push(newSeries(meta, { run: runId, kind: "extrap", test: t.index, label: "R-matrix", color: "#000000", lw: 2 })));
-    setLay((L) => withRuns(updatePanel(L, sel, (p) => ({ ...p, series: [...p.series, ...add] })), more, (p) => p.row === panel.row && p.col === panel.col), { coalesce: false });
+    // an empty panel takes the axis of what it gets
+    const suited = (p) => (p.series.length || (p.view || "2d") !== "2d" ? p : axisOfSets(p, [...chosen, ...tests], meta.defaults.panel.x_bottom));
+    setLay((L) => withRuns(updatePanel(L, sel, (p) => ({ ...suited(p), series: [...p.series, ...add] })), more, (p) => p.row === panel.row && p.col === panel.col), { coalesce: false });
     setAdding(false);
   };
   // curves of the .extrap file ticked in the panel editor. With the figure's switch on "nowhere" they would stay hidden
@@ -282,15 +284,15 @@ export default function FigureTab({ meta, runs, active = true }) {
       if (!also.length) return L;
       const isNew = (p) => { const k = p.row * L.figure.cols + p.col - start; return p.col < L.figure.cols && k >= 0 && k < chosen.length; };
       const N = withRuns(L, { also, found }, isNew);
-      return chosen.length > 1 && angleText && chosen.every((g) => diffAngle(g) != null) 
+      return chosen.length > 1 && angleText && chosen.every((g) => cornerText(g)) 
         ? oneLegend(meta, N, isNew, (s) => chosen.find((g) => g.order === s.segment)?.who) : N;
     };
     // the new panels show one data set each: a 3D or heat-map panel lends them its axes, not its view
     const FLAT = { view: "2d", channel: clone(meta.defaults.panel.channel), title: "" };
     const made = (base, g, at) => ({
-      ...base, ...((base.view || "2d") !== "2d" ? FLAT : {}), ...at, xlim: null, ylim: null, series: makeSeries(runId, g, kinds, 0, 1),
+      ...axisOfSets(base, [g], meta.defaults.panel.x_bottom), ...((base.view || "2d") !== "2d" ? FLAT : {}), ...at, xlim: null, ylim: null, series: makeSeries(runId, g, kinds, 0, 1),
       // the base panel's own text (its angle) must not be stamped on every panel
-      text: { ...base.text, s: angleText && diffAngle(g) != null ? `$${g.angle}^\\circ$` : "", ...(angleText ? { show: true } : {}) },
+      text: { ...base.text, s: angleText ? cornerText(g) : "", ...(angleText ? { show: true } : {}) },
     });
     if (shape) {                                   // a suggested grid: everything in the figure is placed again
       const [before, after] = aroundCell(lay, cell);

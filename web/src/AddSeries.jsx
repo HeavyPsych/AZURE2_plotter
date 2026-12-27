@@ -109,7 +109,7 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
               title="one segment per panel, row by row, starting at the selected cell">
               Fill grid: one per panel from ({cell[0] + 1},{cell[1] + 1})
             </Btn>
-            <Check value={panelText} onChange={setPanelText} label="angle as panel text" />
+            <Check value={panelText} onChange={setPanelText} label="angle (or energy) as panel text" />
             <Check value={grow} onChange={setGrow} label="add rows if needed" />
           </div>
           {total > 1 && (

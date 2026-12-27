@@ -270,9 +270,10 @@ class Run:
             if t.isdiff in (1, 5, 7, 8):             # differential; 1 is at lab angles, the others at c.m. angles
                 span = f"{t.amin:g}" + (f"-{t.amax:g}" if t.amax > t.amin else "")
                 ang = f" {span}°" + ("" if t.isdiff == 1 else " c.m.")
-            res.append(dict(index=t.index, entrance=t.entrance, exit=t.exit, channel=name,
+            dist = is_distribution(b)
+            res.append(dict(index=t.index, entrance=t.entrance, exit=t.exit, channel=name, dist=dist,
                             isdiff=t.isdiff, ratio=t.ratio, angle=t.amin, astep=t.astep, n=int(b.shape[0]),
-                            label=f"{name} extrap{ang} ({t.emin:g}-{t.emax:g} MeV lab)",
+                            label=f"{name} extrap{ang} ({f'{t.emin:g}' if dist else f'{t.emin:g}-{t.emax:g}'} MeV lab)",
                             mtime=os.path.getmtime(fname),
                             band=os.path.exists(fname + ".band")))
         return res

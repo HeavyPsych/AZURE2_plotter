@@ -128,11 +128,11 @@ export default function Preview({ layout, stamp, dpi, quantityOverride, selected
         {switcher}
         <div className="preview-say">
           {busy ? <span className="tag run">rendering…</span> : info && <span className="dim">{info.width_px} × {info.height_px} px at {dpi} dpi</span>}
-          {fr ? (
+          {cursor?.ax ? (
             <span className="readout">
-              {["Ex", "Ecm", "Elab"].map((k) => (
+              {fr ? ["Ex", "Ecm", "Elab"].map((k) => (
                 <span key={k} className={k === cursor.ax.x_bottom ? "b" : ""}>{FRAME_LABELS[k]} = {fmt(fr[k], 5)} MeV</span>
-              ))}
+              )) : <span className="b">θ c.m. = {fmt(cursor.x, 4)}°</span>}
               <span>y = {fmt(cursor.y, 4)}</span>
             </span>
           ) : <span className="dim">Drag a box to zoom, double-click to reset, click a panel to edit it.</span>}

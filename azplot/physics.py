@@ -22,8 +22,9 @@ AMU = 931.49410242           # MeV
 ALPHA = 1.0 / 137.035999084
 
 FRAMES = ("Ecm", "Ex", "Elab")
+ANGLE = "angle"              # the bottom axis of a panel can also be the c.m. angle: no energy, so not one of FRAMES
 FRAME_LABELS = {"Ecm": r"$E_\mathrm{c.m.}$ (MeV)", "Ex": r"$E_\mathrm{x}$ (MeV)",
-                "Elab": r"$E_\mathrm{lab}$ (MeV)"}
+                "Elab": r"$E_\mathrm{lab}$ (MeV)", ANGLE: r"$\theta_\mathrm{c.m.}$ (deg)"}
 
 
 class Kinematics:

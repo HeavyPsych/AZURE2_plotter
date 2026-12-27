@@ -23,6 +23,7 @@ from matplotlib.figure import Figure  # noqa: E402
 from matplotlib.ticker import ScalarFormatter  # noqa: E402
 
 from . import outputs, physics, style  # noqa: E402
+from .run import ONE_ENERGY, is_distribution  # noqa: E402
 from .tex import tex_source  # noqa: E402
 
 RENDER_LOCK = threading.Lock()
@@ -417,7 +418,7 @@ def _auto_ylabel(panel, obs):
         return r"$A_y$"
     if obs == "ratio":
         return "Ratio"
-    per_sr = obs in ("xs_diff", "ay_xs")
+    per_sr = obs in ("xs_diff", "ay_xs") or (obs is None and against_angle(panel))
     u = UNIT_TEX[_unit(panel)]
     if panel["quantity"] == "S":
         return f"S-factor ({u}{'/sr' if per_sr else ''})"
@@ -426,6 +427,70 @@ def _auto_ylabel(panel, obs):
     if per_sr:
         return rf"$d\sigma/d\Omega_\mathrm{{c.m.}}$ ({u}/sr)"
     return rf"$\sigma$ ({u})"
+
+
+# ------------------------------------------------------------------ the bottom axis: an energy, or the angle
+def against_angle(p):
+    return p["x_bottom"] == physics.ANGLE
+
+
+def energy_frame(p):
+    """The energy a panel is drawn in. One against angle has none: E_x stands in, for what still needs an energy."""
+    return "Ex" if against_angle(p) else p["x_bottom"]
+
+
+def x_values(p, kin, b, where, warnings):
+    """Where the points of a block stand on the bottom axis of a panel. nan: they have no place there"""
+    if not against_angle(p):
+        return np.asarray(kin.from_ecm(p["x_bottom"], b[:, 0]), float)
+    x = np.array(b[:, 2], float)
+    if p["xlog"] and (x <= 0).any():
+        x[x <= 0] = np.nan
+        if (said := f"{where}: a point at 0 degrees has no place on a log axis, and is not drawn") not in warnings:
+            warnings.append(said)
+    return x
+
+
+def _names(v, most=3):
+    return ", ".join(v[:most]) + (f" and {len(v) - most} more" if len(v) > most else "")
+
+
+def fit_to_axis(lay, get_run, channel_views=False):
+    """What does not fit the bottom axis of its panel, on a normalised layout, in place (not part of normalize(), whose result is saved),
+    after with_extraps. Against angle there is no top axis and no level, and a series at one angle is left out (_out).
+    channel_views True: a channel view is drawn against energy whatever the panel says. Returns warnings."""
+    out, F = [], lay["figure"]
+    for p in lay["panels"]:
+        if channel_views and p.get("view", "2d") not in ("2d", None):
+            p["x_bottom"] = energy_frame(p)
+            continue
+        angle, other, series = against_angle(p), [], []
+        if angle:
+            p.update(x_top=None, resonances=dict(p["resonances"], show=False))
+        for s in p["series"]:
+            run = get_run(s["run"])
+            got = _series_arrays(run, s, []) if run is not None and not s.get("_off") else None
+            if got is not None and is_distribution(got[2]) != angle:
+                if angle:
+                    s = dict(s, _out=True)
+                if angle or s["kind"] in ("data", "fit"):
+                    name = next((t["label"] for t in run.extrap_blocks() if t["index"] == s["test"]), "") if s.get("test") is not None \
+                        else run.segments()[0][resolve_segment(run, s) - 1]["label"]
+                    if name not in other:
+                        other.append(name)
+            series.append(s)
+        p["series"] = series
+        where = f"panel ({p['row']},{p['col']})"
+        if other and angle:
+            out.append(f"{where}: {_names(other)} measured or calculated at one angle, so not drawn against angle: choose an energy under Bottom axis for it")
+        elif other:
+            out.append(f"{where}: {_names(other)} measured at one energy, so the points stand above each other: choose Angle (c.m.) under Bottom axis")
+    drawn = [p for p in lay["panels"] if p["series"] and 0 <= p["row"] < F["rows"] and 0 <= p["col"] < F["cols"]
+             or channel_views and p.get("view", "2d") not in ("2d", None)]
+    if F["supxlabel"] not in (None, "", False) and len({against_angle(p) for p in drawn}) > 1:
+        F["supxlabel"] = None
+        out.append("the common x label is left out, because some panels are against energy and some against angle")
+    return out
 
 
 # ------------------------------------------------------------------ extrapolated curves (.extrap)
@@ -483,6 +548,8 @@ def match_extrap(curves, b, isdiff):
     obs, out = observable(isdiff), []
     if obs == "phase":                             # J and l decide, not an angle
         return out
+    if is_distribution(b):                         # its energy decides
+        return [c for c in curves if is_distribution(c["b"]) and abs(c["b"][0, 0] - b[0, 0]) <= ONE_ENERGY]
     for c in curves:
         e = c["b"]
         if obs == "xs_int":
@@ -497,16 +564,16 @@ def match_extrap(curves, b, isdiff):
 
 
 def extrap_misfit(curves, b):
-    """How the curves compare with the fit at the measured energies: (typical, worst, E_cm of the worst) of
+    """How the curves compare with the fit at the measured energies: (typical, worst, E_cm of the worst, or its angle) of
     |curve/fit - 1|, or None without overlap. A .extrap file is written by its own AZURE2 run, so it can belong to
     other parameters than the .out file beside it, and nothing in either file says so. typical is the lower median:
     a few bad energies among good ones are a step too wide for a narrow peak, not other parameters."""
-    r, x = [], []
+    r, x, k = [], [], 2 if is_distribution(b) else 0       # compared at the measured energies, or at the measured angles
     for c in curves:
-        e = c["b"]
-        at = b[(b[:, 0] >= e[0, 0]) & (b[:, 0] <= e[-1, 0]) & (b[:, 3] != 0)]
-        r.extend(np.abs(np.interp(at[:, 0], e[:, 0], e[:, 3]) / at[:, 3] - 1))
-        x.extend(at[:, 0])
+        e = c["b"][np.argsort(c["b"][:, k], kind="stable")]
+        at = b[(b[:, k] >= e[0, k]) & (b[:, k] <= e[-1, k]) & (b[:, 3] != 0)]
+        r.extend(np.abs(np.interp(at[:, k], e[:, k], e[:, 3]) / at[:, 3] - 1))
+        x.extend(at[:, k])
     ok = [(v, e) for v, e in zip(r, x) if np.isfinite(v)]
     if not ok:
         return None
@@ -534,7 +601,7 @@ class ExtrapNotes:
             if off and off[0] > STALE:
                 self._add(self.stale, f"{name} ({100 * off[0]:.0f}%)")
             elif off and off[1] > COARSE:
-                self._add(self.coarse, f"{name} near E_c.m. = {off[2]:.3f} MeV")
+                self._add(self.coarse, f"{name} near " + (f"{off[2]:.1f} degrees" if is_distribution(b) else f"E_c.m. = {off[2]:.3f} MeV"))
 
     @staticmethod
     def _add(to, what):
@@ -548,14 +615,15 @@ class ExtrapNotes:
         if self.no_file:
             out.append(f"no .extrap file in {names(self.no_file)}: run AZURE2 without data (menu choice 3) to write one")
         if self.missing:
-            out.append(f"no .extrap curve for {names(self.missing)}: the deck needs a test segment at the same angle")
+            out.append(f"no .extrap curve for {names(self.missing)}: the deck needs a test segment at the same angle, "
+                       "or for an angular distribution at the same energy")
         if self.outside:
             out.append(f"no extrapolated point inside the chosen energy range for {names(self.outside)}")
         if self.stale:
             out.append(f"the .extrap curve differs from the fit at the measured energies for {names(self.stale)}. It may "
                        "come from other parameters: run AZURE2 without data again")
         if self.coarse:
-            out.append(f"the energy step of the .extrap curve is too wide for a narrow structure in {names(self.coarse)}: "
+            out.append(f"the step of the .extrap curve is too wide for a narrow structure in {names(self.coarse)}: "
                        "the curve misses it")
         return out
 
@@ -600,7 +668,7 @@ def with_extraps(lay, get_run, channel_views=False):
                            else s for s in p["series"]]
             if p.get("view", "2d") in ("2d", None) and p["series"] and all(s.get("_off") for s in p["series"]):
                 out.append(f"panel ({p['row']},{p['col']}) has only extrapolated curves, and they are hidden, so it is empty")
-        chosen = dict(X, eframe=X["eframe"] or p["x_bottom"]) if (X["emin"], X["emax"]) != (None, None) else None
+        chosen = dict(X, eframe=X["eframe"] or energy_frame(p)) if (X["emin"], X["emax"]) != (None, None) else None
         if chosen:                                 # also for the curves added by hand
             p["series"] = [dict(s, _range=chosen) if s["kind"] == "extrap" or (s["kind"] == "band" and s.get("test") is not None)
                            else s for s in p["series"]]
@@ -661,7 +729,7 @@ def one_per_source(lay, get_run):
 
     panels = []
     for p in lay["panels"]:
-        shown = [k for k, s in enumerate(p["series"]) if s["in_legend"] and s["label"] and not s.get("_off")]
+        shown = [k for k, s in enumerate(p["series"]) if s["in_legend"] and s["label"] and not s.get("_off") and not s.get("_out")]
         sets = []                                  # (panel, series, source, its look, name, was the name given by the app)
         for k in (k for k in shown if p["series"][k]["kind"] == "data"):
             s = p["series"][k]
@@ -714,14 +782,15 @@ def fits_only(lay):
     return out
 
 
-def share_groups(F, kind, cells):
-    """The cells whose x (or y) axes are shared, one list for each group."""
+def share_groups(F, kind, panels):
+    """The cells whose x (or y) axes are shared, one list for each group. panels: {(row, col): panel}. Angle and energy share no axis."""
     mode = F["sharex" if kind == "x" else "sharey"]
     if mode in (None, "none", False):
         return []
     groups = {}
-    for r, c in sorted(cells):
-        groups.setdefault("all" if mode in ("all", True) else (c if kind == "x" else r), []).append((r, c))
+    for r, c in sorted(panels):
+        key = "all" if mode in ("all", True) else (c if kind == "x" else r)
+        groups.setdefault((key, kind == "x" and against_angle(panels[r, c])), []).append((r, c))
     return list(groups.values())
 
 
@@ -740,7 +809,7 @@ def build_figure(layout, get_run, quantity_override=None):
     lay = normalize(layout)
     get_run = readable(get_run, lay["runs"])
     F = lay["figure"]
-    warnings, meta_axes, legend_items = with_extraps(lay, get_run) + fits_only(lay), [], []
+    warnings, meta_axes, legend_items = with_extraps(lay, get_run) + fit_to_axis(lay, get_run) + fits_only(lay), [], []
     one_per_source(lay, get_run)
     rows, cols = max(1, int(F["rows"])), max(1, int(F["cols"]))
 
@@ -798,7 +867,7 @@ def build_figure(layout, get_run, quantity_override=None):
 
     # shared axes
     def _share(kind):
-        for members in share_groups(F, kind, main_axes):
+        for members in share_groups(F, kind, {cell: by_cell[cell][1] for cell in main_axes}):
             for cell in members[1:]:
                 (main_axes[cell].sharex if kind == "x" else main_axes[cell].sharey)(main_axes[members[0]])
     _share("x"); _share("y")
@@ -836,12 +905,15 @@ def build_figure(layout, get_run, quantity_override=None):
             got = _series_arrays(run, s, warnings)
             if got is None:
                 continue
+            if s.get("_out"):       # its colour is taken, so that the others keep theirs
+                auto_color += 1
+                continue
             entr, obs, b, kind = got
             yf = 1.0 if obs in NO_S_FACTOR else yf_panel   # dimensionless columns are not rescaled
             if kin is None:
                 kin = run.kinematics(entr)
                 isdiff0, ref_entr = obs, (run.output_dir, entr)
-            elif (run.output_dir, entr) != ref_entr:
+            elif (run.output_dir, entr) != ref_entr and not against_angle(p):
                 k2 = run.kinematics(entr)
                 if abs(k2.lab_factor - kin.lab_factor) > 1e-9 or abs(k2.threshold - kin.threshold) > 1e-9:
                     warnings.append(f"panel ({r},{c}) mixes entrance channels; the energy axes use the first series' pair")
@@ -849,7 +921,7 @@ def build_figure(layout, get_run, quantity_override=None):
             auto_color += 1
             if (kind == "data" and not F["show_data"]) or s.get("_off"):
                 continue        # hidden; skipped after taking its colour, so the others keep theirs
-            x = kin.from_ecm(p["x_bottom"], b[:, 0])
+            x = x_values(p, kin, b, f"panel ({r},{c})", warnings)
             label = _tex(s["label"], warnings, f"panel ({r},{c}) legend label") if s["label"] not in (None, "") else None
             if kind == "data":
                 y, e = series_values("data", b, quantity, obs)
@@ -942,7 +1014,8 @@ def build_figure(layout, get_run, quantity_override=None):
         xl = auto_x if p["xlabel"] == "auto" else _tex(p["xlabel"], warnings, f"panel ({r},{c}) x label")
         yl = auto_y if p["ylabel"] == "auto" else _tex(p["ylabel"], warnings, f"panel ({r},{c}) y label")
         bottom_ax = axr if axr is not None else ax
-        inner_x = F["sharex"] not in (None, "none", False) and r < rows - 1 and (r + 1, c) in main_axes
+        inner_x = F["sharex"] not in (None, "none", False) and r < rows - 1 and (r + 1, c) in main_axes \
+            and against_angle(by_cell[(r + 1, c)][1]) == against_angle(p)
         inner_y = F["sharey"] not in (None, "none", False) and c > 0 and (r, c - 1) in main_axes
         if axr is not None:
             ax.tick_params(labelbottom=False)

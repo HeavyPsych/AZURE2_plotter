@@ -93,7 +93,7 @@ def drawn(lay, runs):
             for c in ax.containers:
                 x, y = c.lines[0].get_data()
                 bars = c.lines[2][0].get_segments() if c.lines[2] else []
-                points.append((np.array(x), np.array(y), np.array([(s[1][1] - s[0][1]) / 2 for s in bars])))
+                points.append((np.array(x), np.array(y), np.array([(s[1][1] - s[0][1]) / 2 if len(s) == 2 else np.nan for s in bars])))
             own = {id(c.lines[0]) for c in ax.containers} | {id(k) for c in ax.containers for k in c.lines[1]}
             lines = [tuple(np.array(v) for v in l.get_data()) for l in ax.get_lines() if id(l) not in own and l.get_transform() == ax.transData]
         mpl = (points, lines, ax and ax.get_ylabel(), ax and ax.get_xlabel(), meta["warnings"])

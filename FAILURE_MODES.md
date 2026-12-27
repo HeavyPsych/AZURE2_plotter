@@ -3,6 +3,15 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **An angular distribution was named after the middle of its angles, and could not be read in any figure** (2026-12-27, bug hunt).
+  - Symptom: "90°" for a data set from 16 to 167°. Its points stood above each other at one energy. In the 3D views and the slider it was
+    a curve of one point, called lab although the angle was c.m. In one run these were 107 of 149 data sets.
+  - Cause: the app took the mean of the lowest and highest angle of the deck line as the angle, and the bottom axis was always an energy.
+  - Fix: `run.is_distribution` decides from the points. Such a set is named by E_lab, and a panel can have the angle at the bottom
+    (`x_bottom: "angle"`, `render.x_values`, `render.fit_to_axis`). Channel views leave it out and say so.
+  - `segment_key` still has the middle angle: saved figures find their data by it.
+  - Checked: 107 of 149 sets of that run found, none in seven other runs. AZURE2's own curves over the angles (test segments, a run of
+    their own) agree with the fits of all 107, to 0.08% at the worst angle. In Firefox and Chrome: + Add, Fill grid, change of axis, undo, and PDF, PNG, SVG and HTML files.
 - **Beside a 2D panel, the axis titles of a 3D view were cut, and its caption lay under the legend** (2026-12-27, bug hunt).
   - Symptom: "(MeV)" and "θ_c.m" in place of the whole titles, on screen and in the export, in a figure of default size.
   - Cause: the 3D panel left the space empty that a 2D panel needs for the numbers and title of its y axis. Below 30% of its size the 3D box

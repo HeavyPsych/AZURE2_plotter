@@ -26,9 +26,9 @@ python3 -m pytest -q
 
 Many tests compare the app with real AZURE2 runs that are not part of this repository. Where they are stands in
 `tests/local_projects.json`, which git ignores; [tests/conftest.py](../tests/conftest.py) shows its form. Without those runs these tests
-are skipped. Some LaTeX tests also need pdflatex. One run is made up in [tests/test_any_system.py](../tests/test_any_system.py), so reading a run and drawing it is
-tested everywhere. [tests/test_page_logic.py](../tests/test_page_logic.py) runs the plain functions of the page (`layout.js`, `view3d.js`,
-`spin.js`, `reaction.js`) with Node.js and is skipped without it. The tests of the **MCMC** tab make their own chains ([tests/made_chain.py](../tests/made_chain.py)), so they also run
+are skipped. Some LaTeX tests also need pdflatex. Runs with any pairs, data sets and points can be made up with
+[tests/made_run.py](../tests/made_run.py), so reading a run and drawing it is tested everywhere. [tests/test_page_logic.py](../tests/test_page_logic.py) runs the plain functions of the page (`layout.js`, `view3d.js`,
+`spin.js`, `reaction.js` and others) with Node.js and is skipped without it. The tests of the **MCMC** tab make their own chains ([tests/made_chain.py](../tests/made_chain.py)), so they also run
 everywhere.
 
 GitHub runs the tests on Linux, macOS and Windows after every push, without the real runs and without pdflatex. It also builds the page
@@ -98,7 +98,7 @@ finds a server that the other started. `start.sh` does more than start the serve
 | `azplot/outputs.py` | Reads AZURE2's output files |
 | `azplot/run.py` | One run: its segments with their output blocks, χ², levels, Wigner limits, and what is wrong with the output |
 | `azplot/blocks.py` | Which block of an output file belongs to which segment of the deck, by angle and energy |
-| `azplot/physics.py` | Energy frames, Wigner limits, Coulomb functions |
+| `azplot/physics.py` | Energy frames, the angle axis, Wigner limits, Coulomb functions |
 | `azplot/render.py`, `azplot/style.py` | Draw a layout with matplotlib |
 | `azplot/tex.py` | LaTeX as people type it, made readable for both |
 | `azplot/plotly_fig.py` | Draws a layout with Plotly, and the HTML export |
@@ -114,6 +114,7 @@ finds a server that the other started. `start.sh` does more than start the serve
 | `web/src/` | The page: one file per tab (four for **MCMC**: `McmcTab`, `McmcViews`, `McmcCompare` and `McmcLook`, the panel at the right) |
 | `web/src/about.js` | What the **About** tab states: links, citation, the table of before and now, and the example at the top. `tests/test_page_logic.py` compares them with the README and these documents, and lets the app read the lines of the example |
 | `web/src/layout.js` | What can be done to a layout, as plain functions: grids, series, the fits of several runs |
+| `web/src/latexChoice.js`, `web/src/rowClick.js` | Which channels the **LaTeX** tab has ticked, and what a click on the name of a row does |
 | `web/src/RunFits.jsx` | The lists of runs in **Add series** and in **Runs in this figure**. Which data are the same is decided in `azplot/render.py` (`same_set`) |
 | `web/src/spin.js`, `web/src/view3d.js` | The 3D views: turning by themselves, and size, height and angle of the camera. The exported HTML contains `spin.js` as it is, so it must not import anything |
 | `web/src/plotlyFiles.js` | PDF, PNG and SVG of the Plotly view and of its legend. They are drawn in the browser and sent to `/api/export`, which names and packs them. The PDF is made from the SVG by jsPDF and svg2pdf.js (both MIT), loaded when the first PDF is asked for |

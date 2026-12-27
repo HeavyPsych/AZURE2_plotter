@@ -46,7 +46,7 @@ The controls on the left set the whole figure. The panel editor on the right set
 ### Series
 
 - **+ Add** lists the data sets, fits, extrapolations and bands of a run. Click a column header to sort the list. θ sorts by
-  increasing emission angle, with the angle-integrated data sets last.
+  increasing emission angle, with angular distributions (by energy) and angle-integrated data sets last. The second menu shows only one kind.
 - **Fill grid** makes one panel per ticked data set, in the order shown. It can bring the
   [fits of other runs](#fits-of-several-runs) too.
 - **Sort by angle** orders the series already in a panel. Each fit stays with its data, and every colour stays.
@@ -89,6 +89,19 @@ Good to know:
 - Set limits, a log scale and your own axis titles.
 - Add resonance markers (dashed lines with Jπ, with optional Γ_tot shading) and a residual strip.
 
+### Angular distributions
+
+An angular distribution is a data set measured at one energy over many angles. The app knows it by its points: one energy, within 1 keV,
+and more than one angle. Lists and tables give the angles that were measured, such as `16 to 167° c.m.`, and its name ends with E_lab.
+
+- **Bottom axis: Angle (c.m.)** draws data and fit against θ_c.m. An empty panel, and the panels of **Fill grid**, choose it themselves when all they
+  get are distributions. **Fill grid** writes the energy in the corner.
+- Several energies fit in one panel. **Extrapolation (.extrap)** adds AZURE2's curve at the same energy, if the deck has a test segment over the angles.
+- There is no top axis and there are no resonance markers against angle. Data at one angle are left out, with a note.
+- Against an energy, the points of a distribution stand above each other. A note says so.
+- Panels against angle and against energy never share an x axis, and a figure with both has no common x label.
+- 3D views, heat maps and the angle slider need data at one angle over many energies. They leave distributions out and say how many.
+
 ### Title
 
 Each panel has its own title, in the matplotlib and the Plotly view.
@@ -108,7 +121,7 @@ Titles, axis titles, legend labels, panel labels and the texts of the Spectrum t
 
 ### Panel label
 
-This is the text in a corner of a panel. **Fill grid** writes the angle there.
+This is the text in a corner of a panel. **Fill grid** writes the angle there, or the energy of an angular distribution.
 
 - Untick **Show** to hide it. Its text is kept.
 - The text can contain LaTeX, for example `$150^\circ$`.
@@ -148,7 +161,8 @@ sets the panel's legend starts hidden.
 ### Handy to know
 
 - Undo and redo: the buttons above the figure, or Ctrl+Z and Ctrl+Shift+Z.
-- Drag a box on the preview to zoom, and double-click to reset. The readout gives the cursor position in all three energy frames.
+- Drag a box on the preview to zoom, and double-click to reset. The readout gives the cursor position in all three energy
+  frames, or the angle.
 - A saved figure has its own address: `http://127.0.0.1:8765/?layout=<name>#figure`.
 - The figure you are working on is kept in the browser, so it survives a reload. The undo history does not.
 

@@ -198,21 +198,32 @@ export function copyToAll(layout, from, groups) {
   return { ...layout, panels };
 }
 
-export const FRAME_LABELS = { Ecm: "E c.m.", Ex: "E x (compound)", Elab: "E lab" };
+export const FRAME_LABELS = { Ecm: "E c.m.", Ex: "E x (compound)", Elab: "E lab", angle: "Angle (c.m.)" };
 
 // ---- emission angle
 // The deck angle of a differential data segment (AZURE2 isDiff 1, 4), or null for an angle-integrated one and an angular distribution.
 export const diffAngle = (s) => ([1, 4].includes(s?.isdiff) && !s.dist ? s.angle : null);
+// ---- angular distributions: one energy, many angles. Their panel has the angle at the bottom.
+const distEnergy = (s) => (s?.dist ? s.elab_range?.[0] ?? null : null);
+export const energyText = (s) => `$E_\\mathrm{lab} = ${distEnergy(s).toFixed(2)}$ MeV`;
+// What the corner of a panel says about its data set: the energy of a distribution, or the angle; "" for an integrated one
+export const cornerText = (s) => (distEnergy(s) != null ? energyText(s) : diffAngle(s) != null ? `$${s.angle}^\\circ$` : "");
+export const axisFor = (sets) => (sets.length && sets.every((s) => s.dist) ? "angle" : null);
+// The panel with the bottom axis that suits these sets, which are all it shows. What belonged to the other axis goes; energy: the one to go back to
+export const axisOfSets = (p, sets, energy) => {
+  const x = axisFor(sets) || (sets.length && p.x_bottom === "angle" ? energy : p.x_bottom);
+  return x === p.x_bottom ? p : { ...p, x_bottom: x, xlim: null, xlog: false, xlabel: "auto" };
+};
 export const sameKey = (a, b) => !!a && !!b && Math.abs((a.angle ?? 0) - (b.angle ?? 0)) < 1e-6
   && ["file", "exit", "entrance"].every((k) => (a[k] ?? 0) === (b[k] ?? 0))
   // one file cut into energy ranges (twins): told apart by the range, since their number changes when one is switched off
   && ((a.twins || b.twins) && a.emin != null && b.emin != null ? a.emin === b.emin && a.emax === b.emax : (a.occurrence ?? 0) === (b.occurrence ?? 0));
 const cmp = (a, b) => (a == null ? (b == null ? 0 : 1) : b == null ? -1 : a > b ? 1 : a < b ? -1 : 0);
-// equal in the sorted column: by channel, angle (integrated last), source, deck order
-export const segmentTies = (a, b) => cmp(a.place ?? a.channel, b.place ?? b.channel) || cmp(diffAngle(a), diffAngle(b))
+// equal in the sorted column: by channel, angle (integrated last), energy of a distribution, source, deck order
+export const segmentTies = (a, b) => cmp(a.place ?? a.channel, b.place ?? b.channel) || cmp(diffAngle(a), diffAngle(b)) || cmp(distEnergy(a), distEnergy(b))
   || cmp(a.source || a.file, b.source || b.file) || a.order - b.order;
 
-// The series of a panel by increasing angle. What belongs to one segment (its data, fit and band) stays together, in
+// The series of a panel by increasing angle, distributions by energy. What belongs to one segment (its data, fit and band) stays together, in
 // its own order. Automatic colours depend on the place in the list, so they are written down first.
 export function sortSeries(series, segs, palette) {
   const groups = new Map();
@@ -223,10 +234,10 @@ export function sortSeries(series, segs, palette) {
       : info?.segments?.find((t) => (s.segment_key ? sameKey(t.segment_key, s.segment_key) : t.order === s.segment));
     const key = `${s.run}|${test ? "t" : "s"}|${test ? s.test : g?.order ?? `?${i}`}`;
     const angle = !g ? null : test ? testAngle(g) : diffAngle(g);
-    if (!groups.has(key)) groups.set(key, { angle, i, list: [] });
+    if (!groups.has(key)) groups.set(key, { angle, energy: distEnergy(g), i, list: [] });
     groups.get(key).list.push(s.color ? s : { ...s, color: palette[i % palette.length] });
   });
-  return [...groups.values()].sort((a, b) => cmp(a.angle, b.angle) || a.i - b.i).flatMap((g) => g.list);
+  return [...groups.values()].sort((a, b) => cmp(a.angle, b.angle) || cmp(a.energy, b.energy) || a.i - b.i).flatMap((g) => g.list);
 }
 
 // ---- the fits of several runs on the same data
@@ -467,9 +478,9 @@ export function aroundCell(L, [row, col]) {
   return [rest.filter(before), rest.filter((p) => !before(p))];
 }
 
-// Convert a value on a panel's bottom axis to all three frames.
+// Convert a value on a panel's bottom axis to all three frames; null for an angle, which has no energy.
 export function frames(x, ax) {
-  if (!ax) return null;
+  if (!ax || ax.x_bottom === "angle") return null;
   let ecm;
   if (ax.x_bottom === "Ecm") ecm = x;
   else if (ax.x_bottom === "Ex") ecm = x - ax.threshold;
