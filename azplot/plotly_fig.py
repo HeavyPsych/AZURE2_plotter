@@ -651,12 +651,15 @@ class _Builder:
         self.W, self.H, self.pw, self.ph = W, H, pw, ph
         self.margin = dict(l=ml, r=mr, t=mt, b=mb, pad=0)
         self.dom = {}
+        # the space on the left of a panel holds the numbers and the title of its y axis: a 3D panel has none there, and takes it
+        spare = max(0.0, gx - (EDGE3D + F["wspace"] * 100 * self.s) / pw)
         clamp = lambda v: min(1.0, max(0.0, round(v, 12)))     # rounding left -1e-16 at an edge
         for r in range(rows):
             for c in range(cols):
                 x0 = c * (cw + gx)
                 y1 = 1 - r * (rh + gy)
-                self.dom[(r, c)] = (clamp(x0), clamp(x0 + cw), clamp(y1 - rh), clamp(y1))
+                left = spare if c and (r, c) in cells and cells[(r, c)][1].get("view") in VIEWS3D else 0.0
+                self.dom[(r, c)] = (clamp(x0 - left), clamp(x0 + cw), clamp(y1 - rh), clamp(y1))
 
     # building ------------------------------------------------------
     def build(self):
@@ -825,6 +828,12 @@ class _Builder:
         else:
             rows, w = len(names), max(widths)
         return (w + 10, rows * row_h + 10)
+
+    def _panel_legend_width(self, legend):
+        """The same estimate of the width for the legend of one panel, with its entries below each other."""
+        names = [re.sub("<[^>]+>", "", t.get("name") or "") for t in self.traces if t.get("showlegend") and t.get("legend", "legend") == legend]
+        f = self.pt(self.F["legend"]["fontsize"])
+        return 50 + 0.55 * f * max(map(len, names), default=0)
 
     def _figure_legend(self):
         L = self.F["legend"]
@@ -1391,6 +1400,9 @@ class _Builder:
         if (fits < 0.3 or 0.45 * tsize * chars > (y1 - y0) * self.ph) and (A["own"] or A["length"] != [1.0, 1.0, 1.0]):
             self.warnings.append(f"panel ({r},{c}): the panel is too small for these sizes and distances of the 3D axes, so some "
                                  "text can be cut (Axes in the Plotly view)")
+        elif fits < 0.3:
+            self.warnings.append(f"panel ({r},{c}): the panel is too small for the titles and numbers of its 3D axes, so some can be cut: "
+                                 "make Size (in) larger, or use fewer columns")
         # plotly.js has no setting for the gaps, and GAP3D by itself: others are read by the page and UPRIGHT_JS
         gaps = {n: A[g] for n, g, usual in (("tick", "tick_gap", GAP3D[0]), ("title", "title_gap", GAP3D[1]))
                 if A["own_" + g] or abs(A[g] - self.pt(usual)) > 1e-9}
@@ -1525,6 +1537,12 @@ class _Builder:
             # is a wide average glyph), so it neither leaves the cell nor runs into the colour bar
             room = (x1 - cb_w - x0) * self.pw
             size = self.pt(self.F["tick_size"]) * 0.8
+            # beside a legend at the top right if it can be read there, else at the foot of the panel, where a narrow 3D view is empty
+            foot, loc, beside = False, p["legend"]["loc"], 0
+            if legend and legend in self.layout and self.F["legend"]["mode"] != "figure" and loc in ("best", "upper left", "upper center", "upper right"):
+                beside = 0.96 * room - self._panel_legend_width(legend) if loc in ("best", "upper right") else 0
+                foot = beside < 23 * 0.55 * size                # the longest line, broken as often as it can be
+            room = room if foot else beside or room
             head, how = ("between the angles:", "smooth interpolation,") if smooth else \
                 ("between measured angles:", "linear interpolation,")
             for lines in ([f"{head} {how} not an R-matrix calculation"], [f"{head} {how}", "not an R-matrix calculation"],
@@ -1538,8 +1556,8 @@ class _Builder:
                 lines = None
             size = min(size, room / (widest * 0.55))
         if note and lines:
-            self.annotations.append(dict(text="<br>".join(lines), x=x0, y=y1, xref="paper", yref="paper", xanchor="left",
-                                         yanchor="top", align="left", showarrow=False, font=dict(size=size, color="#666666")))
+            self.annotations.append(dict(text="<br>".join(lines), x=x0, y=y0 if foot else y1, xref="paper", yref="paper", xanchor="left",
+                                         yanchor="bottom" if foot else "top", align="left", showarrow=False, font=dict(size=size, color="#666666")))
         self._z_axis(ctx, sid, zlog, few["z"]["nticks"])
         ctx["x"] = sid
 

@@ -1363,3 +1363,45 @@ def test_the_numbers_of_3d_axes_have_the_size_that_was_asked(p11b, size, scale):
     lay["figure"].update(tick_size=size)
     fig = pf.build_plotly(lay, {"r1": p11b}.get, scale=scale)[0]
     assert [_drawn3d(fig["layout"]["scene"][k]) for k in ("xaxis", "yaxis", "zaxis")] == pytest.approx([size * PX * scale] * 3)
+
+
+# ------------------------------------------------------------------ a 3D panel beside others (bug hunt of 2026-12-27)
+def _made_views(tmp_path, *views, loc="best", **figure):
+    """A figure of one row, with these views of a made-up run with five angles"""
+    from . import made_run as M
+    e, angles = np.linspace(0.4, 2.0, 12), (30, 60, 90, 120, 150)
+    run = M.made_run(tmp_path, [(M.seg(f"{a}.dat", a), M.block(e, a, 0.1 + a / 1000 + e / 10, 0.3, 0.01)) for a in angles])
+    panels = [dict(row=0, col=c, view=v, legend=dict(show=True, loc=loc), channel=dict(run="r", entrance=1, exit=1),
+                   series=[dict(run="r", kind=k, segment=1, label=k) for k in ("data", "fit")] if v == "2d" else []) for c, v in enumerate(views)]
+    return pf.build_plotly(dict(runs={"r": {}}, figure=dict(rows=1, cols=len(views), **figure), panels=panels), {"r": run}.get)
+
+
+def test_a_3d_panel_uses_the_room_that_a_2d_panel_needs_for_its_labels(tmp_path):
+    """96 px beside it stayed empty, and its axis titles were cut"""
+    fig, meta = _made_views(tmp_path, "2d", "surface", "2d", width_in=12)
+    left, right, last = (p["domain"] for p in meta["panels"])
+    L = fig["layout"]
+    pw = L["width"] - L["margin"]["l"] - L["margin"]["r"]
+    assert 8 <= (right[0] - left[1]) * pw <= 30 and L["scene"]["domain"]["x"][0] == right[0]
+    flat = [p["domain"] for p in _made_views(tmp_path / "flat", "2d", "2d", "2d", width_in=12)[1]["panels"]]
+    assert (left, right[1], last) == (flat[0], flat[1][1], flat[2])                                     # the others stay where they were
+    assert (last[0] - right[1]) * pw > 60                                                               # and keep the room for their labels
+
+
+def test_a_3d_panel_that_is_too_narrow_says_so(tmp_path):
+    narrow = _made_views(tmp_path, "2d", "2d", "surface")[1]["warnings"]
+    assert [w for w in narrow if "panel (0,2)" in w and "too small" in w], narrow
+    assert not any("too small" in w for w in _made_views(tmp_path / "one", "surface")[1]["warnings"])
+    assert not any("too small" in w for w in _made_views(tmp_path / "wide", "2d", "surface", width_in=14)[1]["warnings"])
+
+
+def test_the_caption_of_a_surface_is_not_under_its_legend(tmp_path):
+    for views, loc, foot in ((("2d", "surface"), "best", True), (("surface",), "best", False), (("surface",), "upper left", True), (("2d", "surface"), "lower left", False)):
+        fig, meta = _made_views(tmp_path / f"{len(views)}{loc}", *views, loc=loc, legend=dict(mode="panel"))
+        L, dom = fig["layout"], meta["panels"][-1]["domain"]
+        note = next(a for a in L["annotations"] if "R-matrix" in a["text"])
+        assert (note["y"], note["yanchor"]) == ((dom[2], "bottom") if foot else (dom[3], "top"))
+        if (views, foot) == (("surface",), False):                    # beside the legend: it ends before the legend starts
+            pw = L["width"] - L["margin"]["l"] - L["margin"]["r"]
+            widest = max(map(len, note["text"].split("<br>"))) * 0.55 * note["font"]["size"]
+            assert widest <= 0.96 * (dom[1] - dom[0]) * pw - (50 + 0.55 * L["legend"]["font"]["size"] * len("fit at the measured angles"))

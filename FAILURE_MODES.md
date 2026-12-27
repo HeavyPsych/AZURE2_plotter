@@ -3,6 +3,13 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **Beside a 2D panel, the axis titles of a 3D view were cut, and its caption lay under the legend** (2026-12-27, bug hunt).
+  - Symptom: "(MeV)" and "θ_c.m" in place of the whole titles, on screen and in the export, in a figure of default size.
+  - Cause: the 3D panel left the space empty that a 2D panel needs for the numbers and title of its y axis. Below 30% of its size the 3D box
+    stops shrinking, and nothing said so. Caption and legend both started at the top of the panel.
+  - Fix: the 3D panel takes that space, a panel that is still too small gives a note, and the caption goes beside the legend or to the foot.
+  - Checked: free pixels around the drawing from 24 sides, in Firefox and Chrome. Left and right it was 3 and 0, now 11 and 26 or more.
+  - Left as it is: seen exactly along one axis, plotly.js puts the title of that axis far away, and it can touch the top edge.
 - **A ratio of two cross sections was drawn in mb/sr** (2026-12-27, bug hunt).
   - Symptom: a ratio of 1.5 stood at 1500 on an axis in mb/sr, or was changed into an S-factor.
   - Cause: the end of a segment line, which says that the data are a ratio, was not read.
