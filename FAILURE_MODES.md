@@ -3,6 +3,20 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **`start.sh` did not see its own server on a computer with a proxy, or without curl** (2026-12-27, bug hunt).
+  - Symptom: "The server did not answer within 20 s", while it ran. `status` said "not running" and `stop` stopped nothing.
+  - Cause: curl sent the question for 127.0.0.1 to the proxy of `http_proxy`. Without curl nothing was asked, and nothing said so.
+  - Fix: `curl --noproxy '*'`, and Python where there is no curl.
+  - Checked: start, status and stop in both cases (`tests/test_start_sh.py`).
+- **A click on the name of a setting changed it** (2026-12-27, bug hunt).
+  - Symptom: a click on the word "Quantity" switched the panel to the first quantity, one on "Line colour" changed the colour.
+  - Cause: each row is a `<label>`, and a browser hands a click on a label to the first control in it.
+  - Fix: `web/src/rowClick.js`: with several controls in the row, a click on its name does nothing.
+- **The LaTeX tab kept the table and the channels of the run before** (2026-12-27, bug hunt).
+  - Symptom: after a change of run the old table stayed, with a PDF button. Channels ticked for one run emptied the table of the next one, and
+    one tick could mean "all" while a box was still empty.
+  - Cause: only the names of the channels were kept, without their run, and "all" was decided by counting names.
+  - Fix: `web/src/latexChoice.js` keeps the run beside the names, and the table on screen goes with its run.
 - **One run that could not be read took the whole figure with it, and a half-written output file lost a data set** (2026-12-27, bug hunt).
   - Symptom: a figure of two runs failed completely when the deck of one was gone. An `AZUREOut_*.out` that ended in the middle of a line, as
     after a killed fit or a full disk, gave no data set and no message at 115 of 160 places, and an error for the whole run at 18.

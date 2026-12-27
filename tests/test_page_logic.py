@@ -569,3 +569,37 @@ def test_all_four_discs_of_a_small_nucleus_can_be_seen(reaction):
                     seen += 1
                     assert min(math.dist(p, q) for k, p in enumerate(g) for q in g[:k]) > 1.1, (turn, t)
     assert seen == 15 + 3 + 9
+
+
+# ------------------------------------------------------------------ a click on the name of a row (rowClick.js)
+def test_the_name_of_a_row_with_several_controls_does_nothing():
+    """The row is a <label>, and the browser hands a click on a label to the first control in it"""
+    got = js("rowClick.js", """
+      const row = (n) => { const r = { querySelectorAll: () => Array(n) }; return r; };
+      const click = (r, own) => { let stopped = false; m.rowClick({ currentTarget: r, target: { closest: () => own ?? r }, preventDefault: () => { stopped = true; } }); return stopped; };
+      const many = row(3), one = row(1);
+      return { name_of_many: click(many), name_of_one: click(one), a_button_of_many: click(many, {}), an_inner_label: click(many, {}) };""")
+    assert got == dict(name_of_many=True, name_of_one=False, a_button_of_many=False, an_inner_label=False)
+
+
+# ------------------------------------------------------------------ the channels of the LaTeX table of data sets (latexChoice.js)
+def test_channels_chosen_for_one_run_are_not_those_of_another():
+    got = js("latexChoice.js", """
+      const all = ["a0", "a1", "p0"], other = ["p0", "n0", "d0"];
+      const o = m.tickChannel({}, "A", all, "a0", false);
+      return { o, here: m.chosenChannels(o, "A", all), there: m.chosenChannels(o, "B", other), old: m.chosenChannels({ channels: ["a1"] }, "A", all),
+        back: m.tickChannel(o, "A", all, "a0", true), next: m.tickChannel(o, "B", other, "n0", false),
+        none: m.chosenChannels(m.tickChannel({}, "A", ["a0"], "a0", false), "A", ["a0"]) };""")
+    assert got["o"] == dict(channels=["a1", "p0"], channels_run="A") and got["here"] == ["a1", "p0"]
+    assert got["there"] is None and got["old"] is None                     # null: every channel
+    assert got["back"] == dict(channels=None, channels_run="A")
+    assert got["next"] == dict(channels=["p0", "d0"], channels_run="B")
+    assert got["none"] == []
+
+
+def test_a_channel_that_the_run_no_longer_has_never_counts_as_ticked():
+    """["old", "p0"] and two channels in the deck: as many names as channels, but not all of them"""
+    got = js("latexChoice.js", """
+      const o = { channels: ["old", "a0"], channels_run: "A" }, all = ["a0", "p0"];
+      return { shown: m.chosenChannels(o, "A", all), all: m.tickChannel(o, "A", all, "p0", true).channels, gone: m.chosenChannels({ channels: ["old"], channels_run: "A" }, "A", all) };""")
+    assert got == dict(shown=["a0"], all=None, gone=None)

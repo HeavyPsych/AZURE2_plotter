@@ -1,10 +1,11 @@
 // Small form controls shared by every tab. They are controlled: value in, onChange(newValue) out.
 import { Component, useEffect, useMemo, useRef, useState } from "react";
+import { rowClick } from "./rowClick.js";
 
 // `wide`: the label above the controls, for three boxes that do not fit beside it
 export function Row({ label, children, title, wide }) {
   return (
-    <label className={"row" + (wide ? " wide" : "")} title={title}>
+    <label className={"row" + (wide ? " wide" : "")} title={title} onClick={rowClick}>
       <span className="row-label">{label}</span>
       <span className="row-ctl">{children}</span>
     </label>

@@ -250,6 +250,28 @@ def test_start_never_stops_a_server_it_does_not_own(app):
     assert other.returncode is None and health(app["port"])["pid"] == other.pid
 
 
+@pytest.mark.parametrize("computer", ["with a proxy", "without curl"])
+def test_start_and_stop(app, computer):
+    """http_proxy sent the question to the proxy, and without curl there was none: the server ran, and start.sh neither saw nor stopped it."""
+    if computer == "with a proxy":
+        app["env"].update(http_proxy="http://127.0.0.1:9", HTTP_PROXY="http://127.0.0.1:9", all_proxy="http://127.0.0.1:9")
+    else:
+        bins = app["tree"] / "bins"
+        bins.mkdir()
+        for folder in ("/bin", "/usr/bin"):                # every program of the system but curl
+            for name in os.listdir(folder):
+                if name != "curl" and not (bins / name).is_symlink():
+                    (bins / name).symlink_to(os.path.join(folder, name))
+        app["env"]["PATH"] = f"{app['tree'] / 'fakebin'}:{bins}"
+    rc, out = sh(app, "--no-browser")
+    h = health(app["port"])
+    assert rc == 0 and h, out
+    rc, out = sh(app, "status")
+    assert rc == 0 and str(h["pid"]) in out
+    sh(app, "stop")
+    assert health(app["port"]) is None
+
+
 # ------------------------------------------------------------------ the port
 # The address stays the same between launches (the browser stores the figure per address). Only a port held by
 # something else moves the app to the next free one.

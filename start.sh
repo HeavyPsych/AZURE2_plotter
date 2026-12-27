@@ -43,7 +43,15 @@ pick_python() {
   command -v python3
 }
 
-healthy() { curl -fsS -m 2 "$URL/api/health" 2>/dev/null; }
+# never through a proxy: http_proxy is often set for the whole computer, and this address is the computer itself
+healthy() {
+  if command -v curl >/dev/null 2>&1; then
+    curl --noproxy '*' -fsS -m 2 "$URL/api/health" 2>/dev/null
+  else
+    "$(pick_python)" -c 'import sys, urllib.request as u; sys.stdout.write(u.build_opener(u.ProxyHandler({})).open(sys.argv[1], timeout=2).read().decode())' \
+      "$URL/api/health" 2>/dev/null
+  fi
+}
 server_pid() { healthy | sed -n 's/.*"pid":[[:space:]]*\([0-9]*\).*/\1/p'; }
 # this script's server, or one that start.py runs in a terminal
 is_ours() { [ -n "$1" ] && tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null | grep -qE "uvicorn server:app|(^|[ /])start\.py( |$)"; }

@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { getJSON, postJSON, sendJSON, downloadBlob, downloadText } from "./api.js";
 import { useLocalStorage } from "./hooks.js";
+import { chosenChannels, tickChannel } from "./latexChoice.js";
 import { Btn, Check, ErrorBox, Num, Row, Section, Problems, Sel, Text, fmt, times } from "./ui.jsx";
 import ScrollPane from "./ScrollPane.jsx";
 
 const DEFAULTS = {
   widths: { unit: "keV", signed: true, include_gamma: true, include_zero: false, e_split: null, per_table: null, rotate: true, notes: false, caption: "", label: "" },
   wigner: { include_gamma: false, include_zero: false, e_split: null, per_table: null, rotate: true, notes: false, flag_threshold: 1.0, caption: "", label: "" },
-  datasets: { sort: "channel", channels: null, caption: "", label: "" },
+  datasets: { sort: "channel", channels: null, channels_run: null, caption: "", label: "" },
 };
 
 function jpi(l) {
@@ -30,9 +31,11 @@ export default function LatexTab({ runs }) {
   const id = runs.some((r) => r.id === runId) ? runId : runs[0]?.id;
   const o = { ...DEFAULTS[table], ...(opts[table] || {}) };
   const setO = (k, v) => setOpts({ ...opts, [table]: { ...o, [k]: v } });
+  const ticked = chosenChannels(o, id, channels);
 
   useEffect(() => {
     setLevels(null); setChosen(null); setChannels([]);
+    setTex(""); setProblems([]); setPdfUrl(null); setErr(null);       // the table on screen was made from the run chosen before
     if (!id) return undefined;
     let live = true;                            // a late answer of the run chosen before is not this run's
     getJSON(`/api/runs/${id}/levels?observed=0`).then((r) => { if (live) setLevels(r.levels || []); }).catch(() => { if (live) setLevels([]); });
@@ -50,7 +53,7 @@ export default function LatexTab({ runs }) {
   const generate = async () => {
     setBusy("gen"); setErr(null);
     try {
-      const options = { ...o, levels: table === "datasets" ? undefined : chosen };
+      const options = table === "datasets" ? { ...o, channels: ticked, channels_run: undefined } : { ...o, levels: chosen };
       const r = await postJSON("/api/latex", { run: id, table, options });
       setTex(r.tex); setProblems(r.problems || []);
       setPdfUrl(null);
@@ -104,12 +107,8 @@ export default function LatexTab({ runs }) {
               <Row label="Channels">
                 <span className="col">
                   {channels.map((c) => (
-                    <Check key={c} label={c} value={!o.channels || o.channels.includes(c)}
-                      onChange={(v) => {
-                        const cur = o.channels || channels;
-                        const next = v ? [...cur, c] : cur.filter((x) => x !== c);
-                        setO("channels", next.length === channels.length ? null : next);
-                      }} />
+                    <Check key={c} label={c} value={!ticked || ticked.includes(c)}
+                      onChange={(v) => setOpts({ ...opts, datasets: { ...o, ...tickChannel(o, id, channels, c, v) } })} />
                   ))}
                 </span>
               </Row>
