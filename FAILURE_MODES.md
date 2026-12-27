@@ -3,6 +3,15 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **The figure on screen did not follow a new fit, and its export did** (2026-12-27, bug hunt).
+  - Symptom: AZURE2 wrote a new fit into the folder, and the preview kept the old curve until the page was loaded again. The χ² beside it was new.
+  - Cause: the previews asked for a new picture only when the figure itself changed. New output changes nothing in the layout.
+  - Fix: `outputStamp` in `web/src/layout.js`: the previews also ask when a run of the figure wrote output, every 10 s at most during a fit.
+  - Such a redraw would have undone a zoom, the entries hidden in the legend and the step of an angle slider. They are put back.
+  - Checked: in Firefox and Chrome, with matplotlib, Plotly and a slider. Plotly remembers a hidden entry only after a real click, so a test
+    that hides it with `Plotly.restyle` shows a fault that is not there.
+- **MCMC: the scores of two chains with the same data were not compared** (2026-12-27, bug hunt).
+  - Cause: `same_data` compared the numbers of the pairs, and each deck numbers its own. Fix: the nuclei decide, as in `same_pairs`.
 - **LaTeX tables ended below or beside the paper, without a word** (2026-12-27, bug hunt).
   - Symptom: of 149 data sets the PDF showed 82, without the totals and the caption. Level tables with all levels stood up to 49 cm out of the page.
   - Cause: a `table` never goes on over a page, and a warning of LaTeX that a float is too large was not passed on.

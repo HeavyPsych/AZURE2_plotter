@@ -3,7 +3,7 @@
 // panel on click and can keep a zoom as the panel's limits, and a 3D view turned with the mouse as its camera.
 import { useEffect, useRef, useState } from "react";
 import { postJSON } from "./api.js";
-import { turningPanels, withoutSpin } from "./layout.js";
+import { askDelay, turningPanels, withoutSpin } from "./layout.js";
 import { CONFIG, axisKey, axisRange, loadPlotly, topTicks, uprightTitles } from "./plotlyLib.js";
 import { spinScenes } from "./spin.js";
 import { roundCamera } from "./view3d.js";
@@ -35,7 +35,7 @@ const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(",")}]`
     : JSON.stringify(v ?? null));
 const panelSigs = (lay) => Object.fromEntries((lay?.panels || []).map(({ row, col, ...rest }) => [`${row},${col}`, stable(rest)]));
 
-export default function PlotlyPreview({ layout, quantityOverride, selected, onSelect, onKeepZoom, onKeepCamera, fit, active = true, version, switcher, view3d }) {
+export default function PlotlyPreview({ layout, stamp, quantityOverride, selected, onSelect, onKeepZoom, onKeepCamera, fit, active = true, version, switcher, view3d }) {
   const box = useRef(null);
   const gd = useRef(null);
   const [width, setWidth] = useState(0);
@@ -74,13 +74,15 @@ export default function PlotlyPreview({ layout, quantityOverride, selected, onSe
   const scale = fit && width ? Math.max(0.2, Math.min(4, Math.floor(((width - 20) / natural) * 50) / 50)) : 1;
   const body = JSON.stringify({ layout: withoutSpin(layout), quantity_override: quantityOverride || null, scale });
 
-  const shown = useRef(null);
+  const shown = useRef({});                    // body and stamp of the figure that the server built last
+  const askedAt = useRef(0);
   const wanted = useRef(body);                  // the figure of the layout as it is now
   const onScreen = useRef(null);                // the figure that is drawn, cameras included
+  const look = useRef(0);                       // counts the figures, without those that are drawn again after new output
   wanted.current = body;
   useEffect(() => {
     if (!active) return undefined;
-    if (shown.current === body) {
+    if (shown.current.body === body && shown.current.stamp === stamp) {
       // back to the figure on screen (e.g. undo) while another one is being built: drop that build, or it
       // would arrive later and replace the right figure with the wrong one
       ctrl.current?.abort();
@@ -93,21 +95,22 @@ export default function PlotlyPreview({ layout, quantityOverride, selected, onSe
       const c = new AbortController();
       ctrl.current = c;
       const seq = ++SEQ;
+      askedAt.current = Date.now();
       setBusy(true);
       try {
         const r = await postJSON("/api/plotly", { ...JSON.parse(body), seq, client: CLIENT }, { signal: c.signal });
         if (r.superseded || seq !== SEQ) return;
         setRes({ ...r, body, sigs: panelSigs(JSON.parse(body).layout) });
         setError(null);
-        shown.current = body;
+        shown.current = { body, stamp };
       } catch (e) {
         if (e.name !== "AbortError") { failed.current = body; setError(e); }
       } finally {
         if (seq === SEQ) setBusy(false);
       }
-    }, 350);
+    }, askDelay(shown.current.body !== body, Date.now() - askedAt.current));
     return () => clearTimeout(t);
-  }, [body, active]);
+  }, [body, stamp, active]);
 
   // the 3D views on screen, for the Export box (view3d.js); asked for by it, a view is turned like by the mouse
   const tellViews = () => view3d?.set((metaRef.current?.panels || []).filter((p) => p.scene).map((p) => {
@@ -188,11 +191,25 @@ export default function PlotlyPreview({ layout, quantityOverride, selected, onSe
     return out;
   };
 
+  // what the user changed on screen by hand, to put it back when the same figure is drawn again because its run wrote new output
+  const byHand = () => {
+    const g = gd.current, ranges = {};
+    Object.entries(currentRanges()).forEach(([k, v]) => ["x", "y"].forEach((a) => {
+      const key = axisKey(v.p[a]);
+      if (differs(v[a], initial.current[k]?.[a])) ranges[`${key}.range`] = [...g._fullLayout[key].range];
+    }));
+    const steps = (g._fullLayout.sliders || []).map((s) => (s.active > 0 ? s.steps[s.active]?.args : null)).filter(Boolean);
+    return { ranges, steps };
+  };
+
   useEffect(() => {
     const g = gd.current;
     if (!lib || !res || !g) return undefined;
     let cancelled = false;
     const f = res.figure;
+    const again = g._fullLayout && onScreen.current === res.body ? byHand() : null;
+    if (!again) look.current += 1;
+    f.layout.legend = { ...f.layout.legend, uirevision: look.current };           // entries hidden by a click stay hidden while it is the same
     metaRef.current = res.meta;
     const fig = { data: f.data, layout: f.layout, frames: f.frames || [], config: CONFIG };
     // cameras: copied before drawing (plotly.js changes the objects it is given)
@@ -282,6 +299,8 @@ export default function PlotlyPreview({ layout, quantityOverride, selected, onSe
           setZoomed(Object.entries(now).some(([k, v]) => differs(v.x, initial.current[k]?.x) || differs(v.y, initial.current[k]?.y)));
         }
       });
+      if (again && Object.keys(again.ranges).length) await lib.relayout(g, again.ranges);
+      for (const [names, how] of again?.steps || []) await lib.animate(g, names, { ...how, mode: "immediate", transition: { duration: 0 }, frame: { duration: 0, redraw: true } });
     }).catch((e) => { if (!cancelled) { failed.current = res.body; setError(e); } });
     return () => { cancelled = true; };
   }, [lib, res]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -4,7 +4,7 @@ import { useHistory, useLocalStorage } from "./hooks.js";
 import {
   MANY_SETS, addRunFits, angleColors, anyExtrap, applyGrid, aroundCell, clone, completeLayout, copyToAll, dataSets, diffAngle, drawable, embedRuns, extrapMode, extrapShown, filledPanels, inGrid,
   legendsTooWide,
-  newLayout, newPanel, newSeries, oneLegend, panelIndexAt, removeRunFits, runFits, setExtrapRange, setPanelExtrap, styleRunFits, suggestGrids, updatePanel,
+  newLayout, newPanel, newSeries, oneLegend, outputStamp, panelIndexAt, removeRunFits, runFits, setExtrapRange, setPanelExtrap, styleRunFits, suggestGrids, updatePanel,
 } from "./layout.js";
 import AddSeries from "./AddSeries.jsx";
 import GridSuggestions from "./GridSuggestions.jsx";
@@ -609,10 +609,10 @@ export default function FigureTab({ meta, runs, active = true }) {
       </ScrollPane>
       <ScrollPane as="section" className="center" contentClassName={fitView ? "" : "wide"}>
         {renderer === "plotly" ? (
-          <PlotlyPreview layout={drawn} selected={panel ? [panel.row, panel.col] : null} fit={fitView} active={active}
+          <PlotlyPreview layout={drawn} stamp={outputStamp(drawn, runs)} selected={panel ? [panel.row, panel.col] : null} fit={fitView} active={active}
             version={meta.plotly_version} switcher={switcher} onSelect={selectAxes} onKeepZoom={keepZoom} onKeepCamera={keepCamera} view3d={view3d} />
         ) : (
-          <Preview layout={drawn} dpi={pdpi} selected={panel ? [panel.row, panel.col] : null} fit={fitView} active={active}
+          <Preview layout={drawn} stamp={outputStamp(drawn, runs)} dpi={pdpi} selected={panel ? [panel.row, panel.col] : null} fit={fitView} active={active}
             onSelect={selectAxes} onZoom={zoom} onResetZoom={resetZoom} switcher={switcher} />
         )}
       </ScrollPane>

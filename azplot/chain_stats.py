@@ -629,7 +629,9 @@ def same_data(run_a, run_b):
     """Whether two runs were fitted to the same data sets with the same number of points. False if that is not known."""
     if run_a is None or run_b is None or points(run_a) is None or points(run_b) is None:
         return False
-    key = [sorted((str(s["file"]), str(s["entrance"]), str(s["exit"]), str(s["angle"]), str(s["isdiff"]), s["n"]) for s in _used(r)) for r in (run_a, run_b)]
+    pairs = same_pairs(run_a, run_b)               # the number of a pair is only the place it has in its own deck
+    key = [sorted((str(s["file"]), str(to(s["entrance"])), str(to(s["exit"])), str(s["angle"]), str(s["isdiff"]), s["n"]) for s in _used(r))
+           for r, to in ((run_a, lambda k: pairs.get(k, f"{k} of the first") if k in run_a.deck.pairs else k), (run_b, lambda k: k))]
     return bool(key[0]) and key[0] == key[1]
 
 

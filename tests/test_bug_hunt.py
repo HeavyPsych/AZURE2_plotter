@@ -124,3 +124,15 @@ def test_one_run_that_cannot_be_read_does_not_take_the_figure_with_it(tmp_path, 
     p = c.post("/api/plotly", json=dict(layout=lay))
     assert p.status_code == 200 and sum(1 for t in p.json()["figure"]["data"] if len(t.get("x") or [])) >= 2
     assert c.post("/api/export", json=dict(layout=lay, formats=["pdf"], name="x")).status_code == 200
+
+
+# ------------------------------------------------------------------ the numbers of the pairs are the deck's own
+def test_same_data_under_other_pair_numbers(tmp_path):
+    """The scores of two chains were not compared, because the second deck gives p + 12C* another number"""
+    from azplot import chain_stats
+    star, alpha = M.excited(M.P12C, 4.439), M.PAIRS[2]
+    runs = [M.made_run(tmp_path / f"r{n}", [(M.seg("a.dat"), M.block(ECM, 60, 0.1, 0.11, 0.01)), (M.seg("b.dat", exit=n), M.block(ECM, 60, 0.1, 0.11, 0.01))],
+                       pairs={1: M.P12C, n: q, **({2: M.PAIRS[2]} if n != 2 else {})}, label=str(k)) for k, (n, q) in enumerate([(2, star), (3, star), (4, alpha)])]
+    assert chain_stats.points(runs[0]) == 12
+    assert chain_stats.same_data(runs[0], runs[1]) and chain_stats.same_data(runs[1], runs[0])
+    assert not chain_stats.same_data(runs[0], runs[2]) and not chain_stats.same_data(runs[1], runs[2])             # another exit

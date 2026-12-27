@@ -2,7 +2,7 @@
 // returns each axes' pixel box and limits, which drive drag-to-zoom and the cursor readout.
 import { useEffect, useRef, useState } from "react";
 import { postJSON } from "./api.js";
-import { frames, FRAME_LABELS } from "./layout.js";
+import { askDelay, frames, FRAME_LABELS } from "./layout.js";
 import { fmt } from "./ui.jsx";
 
 let SEQ = 0;
@@ -21,8 +21,8 @@ function toData(ax, px, py) {
 const inside = (ax, px, py) => px >= ax.bbox[0] && px <= ax.bbox[2] && py >= ax.bbox[1] && py <= ax.bbox[3];
 
 // onSelect/onZoom/onResetZoom receive the axes entry (with row/col) so the caller can find its panel;
-// `selected` is the [row, col] of the panel being edited.
-export default function Preview({ layout, dpi, quantityOverride, selected, onSelect, onZoom, onResetZoom, fit, active = true, switcher }) {
+// `selected` is the [row, col] of the panel being edited; `stamp` changes when a run of the figure wrote new output.
+export default function Preview({ layout, stamp, dpi, quantityOverride, selected, onSelect, onZoom, onResetZoom, fit, active = true, switcher }) {
   const [img, setImg] = useState(null);
   const [info, setInfo] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -42,10 +42,11 @@ export default function Preview({ layout, dpi, quantityOverride, selected, onSel
   }, [img]);
   const body = JSON.stringify({ layout, dpi, quantity_override: quantityOverride || null });
 
-  const shown = useRef(null);   // body of the image on screen: re-showing the tab needs no new render
+  const shown = useRef({});     // body and stamp of the image on screen: re-showing the tab needs no new render
+  const asked = useRef(0);
   useEffect(() => {
     if (!active) return undefined;
-    if (shown.current === body) {
+    if (shown.current.body === body && shown.current.stamp === stamp) {
       // back to the image on screen (e.g. undo) while another one is rendering: drop that render, or it
       // would arrive later and replace the right image with the wrong one
       ctrl.current?.abort();
@@ -58,6 +59,7 @@ export default function Preview({ layout, dpi, quantityOverride, selected, onSel
       const c = new AbortController();
       ctrl.current = c;
       const seq = ++SEQ;
+      asked.current = Date.now();
       setBusy(true);
       try {
         const r = await postJSON("/api/preview", { ...JSON.parse(body), seq, client: CLIENT }, { signal: c.signal });
@@ -65,15 +67,15 @@ export default function Preview({ layout, dpi, quantityOverride, selected, onSel
         setImg("data:image/png;base64," + r.image);
         setInfo(r);
         setError(null);
-        shown.current = body;
+        shown.current = { body, stamp };
       } catch (e) {
         if (e.name !== "AbortError") setError(e);
       } finally {
         if (seq === SEQ) setBusy(false);
       }
-    }, 350);
+    }, askDelay(shown.current.body !== body, Date.now() - asked.current));
     return () => clearTimeout(t);
-  }, [body, active]);
+  }, [body, stamp, active]);
 
   const scale = () => (info && (dispW || imgRef.current?.clientWidth) ? (dispW || imgRef.current.clientWidth) / info.width_px : 1);
   const pos = (e) => {

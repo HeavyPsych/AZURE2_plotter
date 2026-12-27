@@ -603,3 +603,17 @@ def test_a_channel_that_the_run_no_longer_has_never_counts_as_ticked():
       const o = { channels: ["old", "a0"], channels_run: "A" }, all = ["a0", "p0"];
       return { shown: m.chosenChannels(o, "A", all), all: m.tickChannel(o, "A", all, "p0", true).channels, gone: m.chosenChannels({ channels: ["old"], channels_run: "A" }, "A", all) };""")
     assert got == dict(shown=["a0"], all=None, gone=None)
+
+
+# ------------------------------------------------------------------ a figure follows the output of its runs (layout.js)
+def test_only_new_output_of_a_run_in_the_figure_counts():
+    got = js("layout.js", """
+      const lay = { runs: { a: { output_dir: "/x/out" }, old: { output_dir: "/y/out" } } };
+      const runs = (a, b, y) => [{ id: "a", output_dir: "/x/out", status: { updated: a } }, { id: "b", output_dir: "/z/out", status: { updated: b } }, { id: "new", output_dir: "/y/out", status: { updated: y } }];
+      const s = (...t) => m.outputStamp(lay, runs(...t));
+      return { same: s(1, 2, 3) === s(1, 2, 3), other: s(1, 2, 3) === s(1, 9, 3), own: s(1, 2, 3) !== s(5, 2, 3), by_folder: s(1, 2, 3) !== s(1, 2, 4), none: m.outputStamp({ runs: {} }, runs(1, 2, 3)), early: m.outputStamp(lay, []) };""")
+    assert got == dict(same=True, other=True, own=True, by_folder=True, none="", early="")
+
+
+def test_a_running_fit_is_drawn_at_most_every_ten_seconds():
+    assert js("layout.js", "return [m.askDelay(true, 0), m.askDelay(false, 3000), m.askDelay(false, 9999), m.askDelay(false, 60000)];") == [350, 7000, 350, 350]

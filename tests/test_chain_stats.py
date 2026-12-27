@@ -1,6 +1,7 @@
 """The numbers of the MCMC tab (azplot/chain_stats.py), on chains whose answer is known."""
 import functools
 import os
+import types
 
 import numpy as np
 import pytest
@@ -665,6 +666,7 @@ def test_scores():
 
 class Data:
     output_dir = "nowhere"
+    deck = types.SimpleNamespace(pairs={})
 
     def __init__(self, *segs):
         self.s = [dict(file=f, entrance=1, exit=e, angle=a, isdiff=1, n=n) for f, e, a, n in segs]
@@ -834,7 +836,7 @@ def test_a_negative_amplitude_of_the_fit(tmp_path):
 
 def test_data_that_nobody_counted_are_not_the_same():
     seg = dict(file="a.dat", entrance=1, exit=1, angle=0, isdiff=1)
-    runs = [type("R", (), {"segments": lambda self, n=n: ([dict(seg, n=n)], []), "output_dir": "nowhere"})() for n in (5, 5, None, None)]
+    runs = [type("R", (), {"segments": lambda self, n=n: ([dict(seg, n=n)], []), "output_dir": "nowhere", "deck": Data.deck})() for n in (5, 5, None, None)]
     assert cs.same_data(runs[0], runs[1]) and not cs.same_data(runs[2], runs[3]) and not cs.same_data(runs[0], runs[2])
 
 

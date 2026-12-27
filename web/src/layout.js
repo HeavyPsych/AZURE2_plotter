@@ -96,6 +96,16 @@ export function setPath(obj, path, value) {
 
 export const getPath = (obj, path) => path.reduce((o, k) => (o == null ? undefined : o[k]), obj);
 
+// When the runs of this layout last wrote output. A new fit changes nothing in the layout, but the figure is another one.
+// A layout that was opened from a file can know its runs under other ids, so the folder counts too.
+export function outputStamp(layout, runs) {
+  const own = layout.runs || {}, dirs = new Set(Object.values(own).map((r) => r.output_dir));
+  return runs.filter((r) => (r.id in own || dirs.has(r.output_dir)) && r.status?.updated).map((r) => `${r.id}:${r.status.updated}`).join();
+}
+
+// ms to wait before asking for the picture: a change of the figure at once, new output of a running fit every 10 s at most
+export const askDelay = (changed, sinceLast) => (changed ? 350 : Math.max(350, 10000 - sinceLast));
+
 // Make sure every run referenced by a series is embedded in layout.runs.
 export function embedRuns(layout, registry) {
   const runs = { ...layout.runs };
