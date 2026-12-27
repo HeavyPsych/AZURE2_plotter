@@ -1,7 +1,7 @@
 // Everything about one panel: y quantity and units, energy frames, limits, labels, resonances, residual, series.
 import { useEffect, useState } from "react";
 import { getJSON } from "./api.js";
-import { FRAME_LABELS, MANY_SETS, diffAngle, extrapSeries, sameKey, segmentTies, sortSeries, testAngle } from "./layout.js";
+import { FRAME_LABELS, MANY_SETS, angleText, diffAngle, extrapSeries, sameKey, segmentTies, sortSeries, testAngle } from "./layout.js";
 import SeriesEditor from "./SeriesEditor.jsx";
 import { Btn, Cap, Check, Color, Num, Range, Row, Section, Sel, Text, fmt, times } from "./ui.jsx";
 import { anglesOf, cameraAt, cameraAtSize, roundCamera, sizeOf, useViews } from "./view3d.js";
@@ -90,7 +90,7 @@ function channelOptions(info) {
     if (diffAngle(s) == null) return;
     const k = `${s.entrance},${s.exit}`;
     found[k] = found[k] || { entrance: s.entrance, exit: s.exit, name: s.channel, angles: new Set() };
-    found[k].angles.add(Math.round(s.angle * 10) / 10);
+    found[k].angles.add(`${s.isdiff === 1} ${Math.round(s.angle * 10) / 10}`);        // 90° lab is not 90° c.m.
   });
   // the same order as the server (azplot/plotly_fig.py channel_choices): most angles, then the lower pair
   return Object.values(found).filter((c) => c.angles.size >= 2)
@@ -209,7 +209,7 @@ function Channel({ p, set, view3d, meta, runs, segs, loadSegs, layoutRuns, dataS
           <div className="levellist datasets">
             {sets.map((s) => (
               <Check key={s.order} value={isOn(s)} title={`${s.source || ""}\n${s.file}, ${s.n} points`}
-                label={`${s.angle}°  ${s.label.replace(`${s.channel} `, "").replace(/ [\d.]+°$/, "")} (${s.n})`}
+                label={`${angleText(s)}  ${s.label.replace(`${s.channel} `, "").replace(/ [\d.]+°$/, "")} (${s.n})`}
                 onChange={(v) => setC("hidden", v ? off.filter((k) => !sameKey(k, s.segment_key)) : [...off, s.segment_key])} />
             ))}
           </div>

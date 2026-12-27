@@ -37,8 +37,9 @@ export function newSeries(meta, fields) {
   return { ...clone(meta.defaults.series), ...fields };
 }
 
-// The angle column of a table of data sets (AZURE2 isDiff: 1 lab angle; 4, 7, 8 c.m. angle; 2 phase shift; others integrated)
-export const angleText = (s) => (s.isdiff === 1 ? `${s.angle}°` : [4, 7, 8].includes(s.isdiff) ? `${s.angle}° c.m.` : s.isdiff === 2 ? "phase" : "int.");
+// The angle column of a table of data sets (AZURE2 isDiff: 1 lab angle; 4, 7, 8 c.m. angle; 2 phase shift; others integrated).
+// An angular distribution (dist) shows the angles that were measured.
+export const angleText = (s) => (s.dist && s.theta_range ? `${s.theta_range.map((v) => Math.round(v)).join(" to ")}° c.m.` : s.isdiff === 1 ? `${s.angle}°` : [4, 7, 8].includes(s.isdiff) ? `${s.angle}° c.m.` : s.isdiff === 2 ? "phase" : "int.");
 
 // The angle of a test segment (.extrap), or null. They number isDiff differently: 1, 5, 7, 8 have an angle.
 export const testAngle = (t) => ([1, 5, 7, 8].includes(t?.isdiff) ? t.angle : null);
@@ -198,8 +199,8 @@ export function copyToAll(layout, from, groups) {
 export const FRAME_LABELS = { Ecm: "E c.m.", Ex: "E x (compound)", Elab: "E lab" };
 
 // ---- emission angle
-// The deck angle of a differential data segment (AZURE2 isDiff 1, 4), or null for an angle-integrated one.
-export const diffAngle = (s) => ([1, 4].includes(s?.isdiff) ? s.angle : null);
+// The deck angle of a differential data segment (AZURE2 isDiff 1, 4), or null for an angle-integrated one and an angular distribution.
+export const diffAngle = (s) => ([1, 4].includes(s?.isdiff) && !s.dist ? s.angle : null);
 export const sameKey = (a, b) => !!a && !!b && Math.abs((a.angle ?? 0) - (b.angle ?? 0)) < 1e-6
   && ["file", "exit", "entrance"].every((k) => (a[k] ?? 0) === (b[k] ?? 0))
   // one file cut into energy ranges (twins): told apart by the range, since their number changes when one is switched off

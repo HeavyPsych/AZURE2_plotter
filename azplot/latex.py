@@ -340,7 +340,7 @@ def datasets_table(run, caption="Data sets included in the fit", label="tab:data
     rows = [s for s in segs if s.get("chi2") is not None and (channels is None or s["channel"] in channels)]
     if not rows:
         return _wrap([f"% (no data sets selected for: {caption})\n"])
-    key = {"channel": lambda s: (s["place"], s["source"], s["angle"]),
+    key = {"channel": lambda s: (s["place"], s["source"], s["dist"], s["elab_range"][0] if s["dist"] else s["angle"]),
            "chi2": lambda s: (s["place"], -s["chi2"] / s["n"]),
            "deck": lambda s: s["order"]}[sort]
     rows.sort(key=key)
@@ -363,10 +363,10 @@ def datasets_table(run, caption="Data sets included in the fit", label="tab:data
             name = _pair_label(ss[0]["channel_tex"])
             chcell = (f"\\multirow{{{len(ss)}}}{{*}}{{{name}}}" if len(ss) > 1 and not long else name) if k == 0 else ""
             src = tex_escape(s["source"] or s["file"])
-            ang = f"{s['angle']:g}" if s["isdiff"] == 1 else \
+            ang = "{:.4g} to {:.4g} (c.m.)".format(*s["theta_range"]) if s["dist"] else f"{s['angle']:g}" if s["isdiff"] == 1 else \
                 f"{s['angle']:g} (c.m.)" if s["isdiff"] in (4, 7, 8) else "--"
-            e0, e1 = s.get("elab_range", [s["emin_lab"], s["emax_lab"]])
-            L.append(f"{chcell} & {src} & {ang} & {e0:.3f}--{e1:.3f} & {s['n']} & "
+            e = list(dict.fromkeys(f"{v:.3f}" for v in s.get("elab_range", [s["emin_lab"], s["emax_lab"]])))         # one energy: once
+            L.append(f"{chcell} & {src} & {ang} & {'--'.join(e)} & {s['n']} & "
                      f"{fmt_num(s['chi2'] / s['n'], 3)} \\\\\n")
         tot = sum(s["chi2"] for s in ss); n = sum(s["n"] for s in ss)
         L.append(f"\\cdashline{{2-6}}[1pt/1pt]\n & \\multicolumn{{3}}{{r}}{{total}} & {n} & {fmt_num(tot / n, 3)} \\\\\n")

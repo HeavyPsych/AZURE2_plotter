@@ -225,13 +225,14 @@ class Run:
                 problems.append(said)
             base = os.path.basename(s.raw_path)
             meta = src.get(base, {})
-            name, source = self.channel_name(s.entrance, s.exit), meta.get("source", "").strip().rstrip(",")
+            name, source, dist = self.channel_name(s.entrance, s.exit), meta.get("source", "").strip().rstrip(","), is_distribution(block)
             rest = f" {source.split(',')[0] if source else base}"
             old = f"{self.pair_info(s.exit)['old_short']}{rest}" + (f" {s.angle:g}°" if s.isdiff == 1 else "")
             # old_label: the text that the app gave until 2026-12-27; saved figures have it
             seg = dict(index=s.index, order=gidx, entrance=s.entrance, exit=s.exit, channel=name, place=places.index((name, s.entrance, s.exit)),
                        channel_tex=self.channel_tex(s.entrance, s.exit), isdiff=s.isdiff, ratio=s.ratio, angle=s.angle, file=base, path=s.path,
-                       source=source, who=source_name(source, base), label=name + rest + (f" {s.angle:g}°" if s.isdiff == 1 else ""), old_label=old,
+                       source=source, who=source_name(source, base), label=name + rest + (f" {s.angle:g}°" if s.isdiff == 1 else ""), old_label=old, stem=name + rest,
+                       dist=dist, theta_range=[float(block[:, 2].min()), float(block[:, 2].max())] if dist else None,
                        emin_lab=s.emin, emax_lab=s.emax,
                        n=None if block is None else int(block.shape[0]),
                        ncol=None if block is None else int(block.shape[1]))
@@ -240,6 +241,8 @@ class Run:
                 kin = self.kinematics(s.entrance)
                 elab = block[:, 0] * kin.lab_factor
                 seg["elab_range"] = [float(elab.min()), float(elab.max())]
+                if dist:                                     # the middle of its angles says nothing, its energy does
+                    seg["label"] = f"{seg['stem']} {elab.mean():.2f} MeV"
             out.append(seg)
         for key in sorted({(t.entrance, t.exit) for t in self.deck.active_test_segments() if t.isdiff != 3}):
             said = self.problem(key, "extrap")
@@ -415,6 +418,14 @@ def pair_levels(la, lb, most=SAME_LEVEL):
             a[i], b[j] = j, i
     out = [(x, lb[a[i]] if i in a else None) for i, x in enumerate(la)] + [(None, y) for j, y in enumerate(lb) if j not in b]
     return sorted(out, key=lambda p: (p[0] or p[1])["E"])
+
+
+ONE_ENERGY = 0.001           # MeV: an angular distribution has all its points at one energy
+
+
+def is_distribution(b):
+    """Whether this block of an output file is an angular distribution: one energy, and more than one angle."""
+    return b is not None and b.ndim == 2 and len(b) > 1 and b.shape[1] > 2 and bool(np.ptp(b[:, 0]) <= ONE_ENERGY and np.ptp(b[:, 2]) > 0.01)
 
 
 def _some(names, most=6):

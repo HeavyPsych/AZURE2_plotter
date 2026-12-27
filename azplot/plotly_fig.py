@@ -301,18 +301,20 @@ def top_ticks(kin, bottom, top, lo, hi, log=False):
 
 # ------------------------------------------------------------------ channel data (the four channel views)
 def channel_choices(run):
-    """(entrance, exit) pairs with differential data at two or more angles, most angles first."""
+    """(entrance, exit) pairs with differential data at two or more angles, most angles first. An angular distribution has no angle
+    of its own, and a lab angle is not the c.m. angle with the same number."""
     segs, _ = run.segments()
     found = {}
     for s in segs:
-        if render.segment_observable(s) == "xs_diff":
-            found.setdefault((s["entrance"], s["exit"]), set()).add(round(s["angle"], 1))
+        if render.segment_observable(s) == "xs_diff" and not s["dist"]:
+            found.setdefault((s["entrance"], s["exit"]), set()).add((s["isdiff"] == 1, round(s["angle"], 1)))
     return sorted(((k, len(v)) for k, v in found.items() if len(v) >= 2), key=lambda t: (-t[1], t[0]))
 
 
 def channel_groups(run, entrance, exit_, quantity, frame, angles="all", extrap=False, notes=None,
                    hidden=(), rng=None):
-    """Every active differential segment of entrance -> exit, grouped by its deck angle (theta_lab).
+    """Every active differential segment of entrance -> exit, without the angular distributions, grouped by its deck angle: theta_lab, or
+    None for one at a c.m. angle.
     Returns (kinematics, groups sorted by theta_cm). The fit of a group is the union of its segments'
     fit columns (theory at the data energies; the norm scales only the data, so they lie on one curve).
     extrap: also the .extrap curve of every angle (ex_x, ex_y, ex_th; empty without one), and a group without data for
@@ -335,14 +337,14 @@ def channel_groups(run, entrance, exit_, quantity, frame, angles="all", extrap=F
         return dict(ex_x=x, ex_y=render.series_values("extrap", E, quantity)[0][at], ex_th=E[at, 2])
 
     for s in segs:
-        if s["entrance"] != entrance or s["exit"] != exit_ or render.segment_observable(s) != "xs_diff":
+        if s["entrance"] != entrance or s["exit"] != exit_ or render.segment_observable(s) != "xs_diff" or s["dist"]:
             continue
         b, _ = run.block(s["order"])
         if b is None or b.ndim != 2 or b.shape[1] < 9 or not len(b):
             continue
-        by_angle.setdefault(round(s["angle"], 1), []).append((s, b))
+        by_angle.setdefault((s["isdiff"] == 1, round(s["angle"], 1)), []).append((s, b))
     groups = []
-    for ang, items in by_angle.items():
+    for (lab, ang), items in by_angle.items():
         B = np.vstack([b for _, b in items])
         x = np.asarray(kin.from_ecm(frame, B[:, 0]), float)
         fit = render.series_values("fit", B, quantity)[0]
@@ -361,7 +363,7 @@ def channel_groups(run, entrance, exit_, quantity, frame, angles="all", extrap=F
             data.append(dict(seg=s, x=np.asarray(kin.from_ecm(frame, b[:, 0]), float), ecm=b[:, 0], th=b[:, 2],
                              y=y, e=e, pull=render.pulls(b)))
         th = B[order, 2][first]
-        groups.append(dict(theta_lab=float(ang), theta_cm=float(np.mean(th)), theta_spread=float(np.ptp(th)),
+        groups.append(dict(theta_lab=float(ang) if lab else None, theta_cm=float(np.mean(th)), theta_spread=float(np.ptp(th)),
                            fit_x=fx, fit_y=fit[order][first], fit_th=th, data=data, shown=bool(data),
                            **curve(found)))
         used |= {(c["test"], c["part"]) for c in found}
@@ -1212,8 +1214,15 @@ class _Builder:
             return fail(f"panel ({r},{c}): {self.get_run.missing(run_id)}" if run_id else
                         f"panel ({r},{c}): the {render.VIEWS[view]} view needs a run; choose one under Channel")
         entr, ext = C.get("entrance"), C.get("exit")
-        if entr is None or ext is None:
-            choices = channel_choices(run)
+        left = [s for s in run.segments()[0] if s["dist"] and render.segment_observable(s) == "xs_diff" and (entr is None or ext is None or (s["entrance"], s["exit"]) == (entr, ext))]
+        choices = channel_choices(run) if entr is None or ext is None else None
+        if choices:
+            left = [s for s in left if (s["entrance"], s["exit"]) == choices[0][0]]
+        if left:
+            many = len(left) > 1
+            W.append(f"panel ({r},{c}): {len(left)} angular distribution{'s' * many} of this channel {'are' if many else 'is'} left out, "
+                     f"because {'each' if many else 'it'} was measured at one energy")
+        if choices is not None:
             if not choices:
                 return fail(f"panel ({r},{c}): run {run.label} has no channel with differential data at two or more angles")
             entr, ext = choices[0][0]

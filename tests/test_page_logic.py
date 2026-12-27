@@ -617,3 +617,11 @@ def test_only_new_output_of_a_run_in_the_figure_counts():
 
 def test_a_running_fit_is_drawn_at_most_every_ten_seconds():
     assert js("layout.js", "return [m.askDelay(true, 0), m.askDelay(false, 3000), m.askDelay(false, 9999), m.askDelay(false, 60000)];") == [350, 7000, 350, 350]
+
+
+# ------------------------------------------------------------------ angular distributions (layout.js)
+def test_the_angle_column_of_a_list():
+    got = js("layout.js", """
+      const s = [{ isdiff: 4, angle: 91.6, dist: true, theta_range: [16.42, 166.8] }, { isdiff: 1, angle: 90, dist: true, theta_range: [21.3, 162.4] }, { isdiff: 1, angle: 90 }, { isdiff: 4, angle: 47.1885 }, { isdiff: 0, angle: 0 }];
+      return { text: s.map(m.angleText), angle: s.map(m.diffAngle) };""")
+    assert got == dict(text=["16 to 167° c.m.", "21 to 162° c.m.", "90°", "47.1885° c.m.", "int."], angle=[None, None, 90, 47.1885, None])

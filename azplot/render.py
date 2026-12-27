@@ -667,7 +667,7 @@ def one_per_source(lay, get_run):
             s = p["series"][k]
             g = segment(s)
             if g:
-                name = g.get("who") or g["label"].removesuffix(f" {g['angle']:g}°")
+                name = g.get("who") or g.get("stem") or g["label"].removesuffix(f" {g['angle']:g}°")
                 look = (s["color"] or f"automatic {k}", *(s[f] for f in ("marker", "ms", "mec", "mew", "mfc", "alpha")))
                 sets.append((p, k, g.get("who") or g["file"], look, name, s["label"] in (g["label"], g.get("old_label"))))
         panels.append([t for t in sets if t[5] and all(u[3] == t[3] for u in sets if u[2] == t[2])])

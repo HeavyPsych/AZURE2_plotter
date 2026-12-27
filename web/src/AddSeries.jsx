@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import GridSuggestions from "./GridSuggestions.jsx";
 import { useLocalStorage } from "./hooks.js";
 import { OtherRuns, useSameData } from "./RunFits.jsx";
-import { aroundCell, diffAngle, segmentTies, suggestGrids } from "./layout.js";
+import { angleText, aroundCell, diffAngle, segmentTies, suggestGrids } from "./layout.js";
 import { Btn, Check, Row, Sel, fmt, useSort } from "./ui.jsx";
 
 export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, onFill, onClose }) {
@@ -16,7 +16,7 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
   const [withData, setWithData] = useState(true);
   const [withFit, setWithFit] = useState(true);
   const [withBand, setWithBand] = useState(false);
-  const [angleText, setAngleText] = useState(true);
+  const [panelText, setPanelText] = useState(true);
   const [grow, setGrow] = useState(true);
   const [also, setAlso] = useState([]);         // other runs whose fits to the same data go in too
 
@@ -29,7 +29,7 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
   const [sorted, th] = useSort(rows, "order", useLocalStorage("azplot.addSort", { key: "order", dir: 1 }), segmentTies);
   const list = useMemo(() => sorted.filter((s) =>
     (channel === "all" || s.channel === channel) &&
-    (kindFilter === "all" || (kindFilter === "diff" ? s.theta != null : s.theta == null)) &&
+    (kindFilter === "all" || (kindFilter === "dist" ? s.dist : !s.dist && (kindFilter === "diff") === (s.theta != null))) &&
     (!q || `${s.label} ${s.source} ${s.file}`.toLowerCase().includes(q.toLowerCase()))), [sorted, channel, kindFilter, q]);
 
   const toggle = (o) => setPicked((p) => (p.includes(o) ? p.filter((x) => x !== o) : [...p, o]));
@@ -54,7 +54,7 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
       <Row label="Run"><Sel value={runId} options={runs.map((r) => [r.id, r.label])} onChange={(v) => { setRunId(v); setPicked([]); setPickedTests([]); }} /></Row>
       <div className="filters">
         <Sel value={channel} options={[["all", "all channels"], ...channels.map((c) => [c, c])]} onChange={setChannel} />
-        <Sel value={kindFilter} options={[["all", "all types"], ["diff", "differential"], ["int", "angle-integrated"]]} onChange={setKindFilter} />
+        <Sel value={kindFilter} options={[["all", "all types"], ["diff", "at one angle"], ["dist", "angular distributions"], ["int", "angle-integrated"]]} onChange={setKindFilter} />
         <input type="text" placeholder="filter by source, file…" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {!info ? <p className="dim">loading segments…</p> : (
@@ -66,7 +66,7 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
                   <th><input type="checkbox" checked={list.length > 0 && list.every((s) => picked.includes(s.order))}
                     onChange={(e) => setPicked(e.target.checked ? [...new Set([...picked, ...list.map((s) => s.order)])]
                       : picked.filter((o) => !list.some((s) => s.order === o)))} /></th>
-                  {th("order", "#", "deck order")}{th("channel", "ch")}{th("theta", "θ", "emission angle of the deck (lab); angle-integrated sets last")}
+                  {th("order", "#", "deck order")}{th("channel", "ch")}{th("theta", "θ", "emission angle in the lab, or in the centre of mass (c.m.); for an angular distribution the angles that were measured")}
                   {th("src", "source")}{th("n", "N")}{th("chi2n", "χ²/N")}
                 </tr>
               </thead>
@@ -74,7 +74,7 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
                 {list.map((s) => (
                   <tr key={s.order} className={picked.includes(s.order) ? "picked" : ""} onClick={() => toggle(s.order)}>
                     <td><input type="checkbox" readOnly checked={picked.includes(s.order)} /></td>
-                    <td>{s.order}</td><td>{s.channel}</td><td>{s.theta != null ? `${s.theta}°` : "int."}</td>
+                    <td>{s.order}</td><td>{s.channel}</td><td>{angleText(s)}</td>
                     <td className="src" title={`${s.source || ""}\n${s.file}`}>{s.source || s.file}</td><td>{s.n}</td>
                     <td>{s.chi2n != null ? fmt(s.chi2n, 3) : "–"}</td>
                   </tr>
@@ -105,11 +105,11 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
               onClick={() => onAdd(runId, chosen, tests, kinds, more)}>
               Add {chosen.length + tests.length} to panel ({cell[0] + 1},{cell[1] + 1})
             </Btn>
-            <Btn disabled={chosen.length < 1 || waits} onClick={() => onFill(runId, chosen, kinds, { angleText, grow, ...more })}
+            <Btn disabled={chosen.length < 1 || waits} onClick={() => onFill(runId, chosen, kinds, { angleText: panelText, grow, ...more })}
               title="one segment per panel, row by row, starting at the selected cell">
               Fill grid: one per panel from ({cell[0] + 1},{cell[1] + 1})
             </Btn>
-            <Check value={angleText} onChange={setAngleText} label="angle as panel text" />
+            <Check value={panelText} onChange={setPanelText} label="angle as panel text" />
             <Check value={grow} onChange={setGrow} label="add rows if needed" />
           </div>
           {total > 1 && (
@@ -117,7 +117,7 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
               <p className="hint">Or fill a grid that suits {total} panels. This also sets the figure size and the text sizes; panels already in the figure keep their order.</p>
               <GridSuggestions n={total} verb="Fill"
                 list={suggestGrids(total, layout.figure, layout.panels.some((p) => ["surface", "stacked"].includes(p.view)))}
-                onPick={(shape) => !waits && onFill(runId, chosen, kinds, { angleText, grow, shape, ...more })} />
+                onPick={(shape) => !waits && onFill(runId, chosen, kinds, { angleText: panelText, grow, shape, ...more })} />
             </div>
           )}
         </>
