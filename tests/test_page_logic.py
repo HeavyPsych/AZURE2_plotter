@@ -625,3 +625,17 @@ def test_the_angle_column_of_a_list():
       const s = [{ isdiff: 4, angle: 91.6, dist: true, theta_range: [16.42, 166.8] }, { isdiff: 1, angle: 90, dist: true, theta_range: [21.3, 162.4] }, { isdiff: 1, angle: 90 }, { isdiff: 4, angle: 47.1885 }, { isdiff: 0, angle: 0 }];
       return { text: s.map(m.angleText), angle: s.map(m.diffAngle) };""")
     assert got == dict(text=["16 to 167° c.m.", "21 to 162° c.m.", "90°", "47.1885° c.m.", "int."], angle=[None, None, 90, 47.1885, None])
+
+
+# ------------------------------------------------------------------ limits copied to the other panels
+def test_limits_go_only_to_panels_with_the_same_axis():
+    """A range in E_x on an axis in E_lab left an empty panel"""
+    got = js("layout.js", """
+      const p = (o) => ({ series: [], x_bottom: "Ex", quantity: "xs", y_unit: "mb", xlim: [1, 2], ylim: [3, 4], ...o });
+      const L = { panels: [p({ xlim: [17, 20], ylim: [0, 5] }), p({}), p({ x_bottom: "Elab" }), p({ quantity: "S" }), p({ y_unit: "ub" }), p({ x_bottom: "angle", quantity: "S" })] };
+      const lim = (...g) => m.copyToAll(L, 0, g).panels.slice(1).map((q) => [q.xlim, q.ylim]);
+      return { limits: lim("limits"), both: lim("limits", "axes"), axes: lim("axes") };""")
+    new, old = [17, 20], [1, 2]
+    assert got["limits"] == [[new, [0, 5]], [old, [0, 5]], [new, [3, 4]], [new, [3, 4]], [old, [3, 4]]]
+    assert got["both"] == [[new, [0, 5]]] * 5
+    assert got["axes"] == [[old, [3, 4]], [None, [3, 4]], [old, None], [old, None], [None, None]]

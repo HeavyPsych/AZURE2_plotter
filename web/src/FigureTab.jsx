@@ -574,7 +574,7 @@ export default function FigureTab({ meta, runs, active = true }) {
           </div>
           <Row label="Copy from selected">
             <span className="col">
-              {[["axes", "axes, frames, units, labels"], ["limits", "x/y limits"], ["resonances", "resonance markers"], ["residual", "residual strip"], ["extrap", "extrapolated curves"],
+              {[["axes", "axes, frames, units, labels"], ["limits", "x/y limits (panels with the same axis)"], ["resonances", "resonance markers"], ["residual", "residual strip"], ["extrap", "extrapolated curves"],
                 ["legend", "panel legend"], ["title", "panel title: shown or not (not its text)"], ["text", "panel label: shown or not, and style (not its text)"], ["series_style", "series styles"]].map(([g, l]) => (
                 <Check key={g} value={copyGroups.includes(g)} label={l}
                   onChange={(v) => setCopyGroups(v ? [...copyGroups, g] : copyGroups.filter((x) => x !== g))} />

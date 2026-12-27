@@ -182,15 +182,17 @@ export function copyToAll(layout, from, groups) {
       } else if (g === "text") {
         // the label's look, not its words: each panel keeps its own text (its angle)
         q.text = { ...clone(src.text), s: p.text?.s ?? "" };
-      } else {
+      } else if (g !== "limits") {
         COPY_GROUPS[g].forEach((f) => { q[f] = clone(src[f]); });
       }
     });
-    // limits are in the old frame / quantity units: drop them unless they were copied too
-    if (groups.includes("axes") && !groups.includes("limits")) {
-      if (q.x_bottom !== p.x_bottom) q.xlim = null;
-      if (q.quantity !== p.quantity || q.y_unit !== p.y_unit) q.ylim = null;
-    }
+    // Limits belong to an axis: they go to panels with the same one (after "axes" that is every panel), and those of an axis
+    // that was changed are dropped.
+    const sameX = (a) => a.x_bottom === q.x_bottom, sameY = (a) => a.quantity === q.quantity && a.y_unit === q.y_unit;
+    [["xlim", sameX], ["ylim", sameY]].forEach(([f, same]) => {
+      if (groups.includes("limits") && same(src)) q[f] = clone(src[f]);
+      else if (!same(p)) q[f] = null;
+    });
     return q;
   });
   return { ...layout, panels };
