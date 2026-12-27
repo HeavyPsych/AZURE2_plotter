@@ -340,8 +340,8 @@ def datasets_table(run, caption="Data sets included in the fit", label="tab:data
     rows = [s for s in segs if s.get("chi2") is not None and (channels is None or s["channel"] in channels)]
     if not rows:
         return _wrap([f"% (no data sets selected for: {caption})\n"])
-    key = {"channel": lambda s: (s["channel"], s["source"], s["angle"]),
-           "chi2": lambda s: (s["channel"], -s["chi2"] / s["n"]),
+    key = {"channel": lambda s: (s["place"], s["source"], s["angle"]),
+           "chi2": lambda s: (s["place"], -s["chi2"] / s["n"]),
            "deck": lambda s: s["order"]}[sort]
     rows.sort(key=key)
     long = len(rows) > LONG

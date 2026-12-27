@@ -226,7 +226,7 @@ export function useSort(rows, initial, state, ties) {
   const [now, set] = state || own;
   const { key, dir } = now?.key ? now : { key: initial, dir: 1 };      // the saved order may be damaged
   const sorted = useMemo(() => [...rows].sort((a, b) => {
-    const x = a[key], y = b[key];
+    const [x, y] = [a, b].map((r) => (key === "channel" ? r.place ?? r.channel : r[key]));      // p0 before p(4.44)
     if (x == null || y == null) return x == null && y == null ? (ties ? ties(a, b) : 0) : x == null ? 1 : -1;
     return (x > y ? 1 : x < y ? -1 : 0) * dir || (ties ? ties(a, b) : 0);
   }), [rows, key, dir, ties]);

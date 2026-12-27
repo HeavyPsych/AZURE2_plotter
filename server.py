@@ -36,7 +36,7 @@ import mcmc_api
 # server when they differ, and the page says so.
 CODE = codehash.code_hash()
 
-from azplot import chain_fig, chain_look, latex, outputs, physics, plotly_fig, render, scheme, style
+from azplot import chain_fig, chain_look, chain_stats, latex, outputs, physics, plotly_fig, render, scheme, style
 from azplot.azr import find_decks_for_output
 from azplot.export import BOTH, export_layout, figure_files, layout_file
 from azplot.run import Run, pair_levels
@@ -322,18 +322,29 @@ def compare(a: str, b: str):
     _, rb = registry_run(b)
     sa, _ = ra.segments()
     sb, _ = rb.segments()
+    pairs = chain_stats.same_pairs(ra, rb)            # each deck numbers its pairs, and names a state by its own energy of it
+    of_b = lambda k: pairs.get(k, ("only in A", k)) if k in ra.deck.pairs else k
+    as_is = lambda k: k
 
-    def key(s, segs):
-        name = lambda t: (t["file"], t["entrance"], t["exit"], t["angle"], t["isdiff"])
+    def key(s, segs, to):
+        name = lambda t: (t["file"], to(t["entrance"]), to(t["exit"]), t["angle"], t["isdiff"])
         return (*name(s), [t["order"] for t in segs if name(t) == name(s)].index(s["order"]))
-    ma, mb = {key(s, sa): s for s in sa}, {key(s, sb): s for s in sb}
+    ma, mb = {key(s, sa, of_b): s for s in sa}, {key(s, sb, as_is): s for s in sb}
+    summary_a, summary_b, joined = ra.summary(), rb.summary(), {}
+    for side, S, to in (("a", summary_a, of_b), ("b", summary_b, as_is)):
+        for ch in S["channels"]:
+            joined.setdefault(tuple(to(k) for k in ch.pop("pair")), {})[side] = ch
+    order = lambda q: ((q.get("a") or q["b"])["place"], "a" not in q)
+    channels = [dict(name=" / ".join(dict.fromkeys(q[k]["channel"] for k in "ab" if k in q)),
+                     **{k: dict(chi2=q[k]["chi2"], n=q[k]["n"]) if k in q else None for k in "ab"}) for q in sorted(joined.values(), key=order)]
+    places = {k: i for i, (k, _) in enumerate(sorted(joined.items(), key=lambda t: order(t[1])))}
     per_n = lambda s: s["chi2"] / s["n"] if s and s.get("chi2") is not None else None
     segs = []
     for k in [*ma, *(k for k in mb if k not in ma)]:         # those of run A, then those that only run B has
         s, t = ma.get(k), mb.get(k)
         segs.append(dict({f: (s or t)[f] for f in ("channel", "label", "angle", "isdiff", "source", "file")},
-                         n_a=s["n"] if s else None, chi2n_a=per_n(s), n_b=t["n"] if t else None, chi2n_b=per_n(t)))
-    same = lambda c, d: (c["R"], c["l"], c.get("mult"), c["s"]) == (d["R"], d["l"], d.get("mult"), d["s"])
+                         place=places.get(k[1:3]), n_a=s["n"] if s else None, chi2n_a=per_n(s), n_b=t["n"] if t else None, chi2n_b=per_n(t)))
+    same = lambda c, d: (of_b(c["R"]), c["l"], c.get("mult"), c["s"]) == (d["R"], d["l"], d.get("mult"), d["s"])
     value = lambda c: None if c is None else c["width"] if c["width"] is not None else c["anc"]
     levels = []
     for x, y in pair_levels(ra.levels() or [], rb.levels() or []):
@@ -342,12 +353,11 @@ def compare(a: str, b: str):
             [(None, d) for d in cb if not any(same(c, d) for c in ca)]
         # a width (MeV) and an ANC (fm^-1/2) of the same channel are different quantities: kind_b says so
         chans = [dict({k: (c or d).get(k) for k in ("R", "l", "mult", "s", "kind")}, kind_b=d["kind"] if d else None,
-                      a=value(c), b=value(d)) for c, d in both]
+                      pair=(ra if c else rb).pair_info((c or d)["R"])["short"], a=value(c), b=value(d)) for c, d in both]
         z = x or y
         levels.append(dict(J=z["J"], pi=z["pi"], E_a=x["E"] if x else None, E_b=y["E"] if y else None, channels=chans,
                            total_a=x["total_width"] if x else None, total_b=y["total_width"] if y else None))
-    return dict(segments=segs, summary_a=ra.summary(), summary_b=rb.summary(), levels=levels,
-                pairs={str(k): r.pair_info(k)["short"] for r in (rb, ra) for k in r.deck.pairs})
+    return dict(segments=segs, channels=channels, summary_a=summary_a, summary_b=summary_b, levels=levels)
 
 
 # ------------------------------------------------------------------ figures

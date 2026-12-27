@@ -3,6 +3,13 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **The same excited state had another name in another deck, and two entrance channels had one name** (2026-12-27, bug hunt).
+  - Symptom: the 9.64 MeV state of ¹²C was g2 in one run and g3 in another. A deck with only α₁ called it a0. In a deck with p and α as entrance,
+    (p,p) and (α,p) stood in one line with one χ². Compare put different states side by side.
+  - Cause: the number in the name was the place of the state among the pairs of that deck, and names were used as if they said everything.
+  - Fix: `Run.pair_info` names an excited state by its energy, a(3.03), and `Run.channel_name` adds the entrance if there is more than one, p>p0.
+    Compare joins the channels by nuclei and the nearest energy, up to 0.1 MeV apart (`chain_stats.same_pairs`).
+  - Saved figures keep their texts. The legend still knows the old ones (`old_label`), or it would no longer put equal sources together.
 - **The figure on screen did not follow a new fit, and its export did** (2026-12-27, bug hunt).
   - Symptom: AZURE2 wrote a new fit into the folder, and the preview kept the old curve until the page was loaded again. The χ² beside it was new.
   - Cause: the previews asked for a new picture only when the figure itself changed. New output changes nothing in the layout.

@@ -172,8 +172,6 @@ function CompareView({ runs, a }) {
   const A = runs.find((r) => r.id === a)?.label, B = runs.find((r) => r.id === b)?.label;
   const pct = (x, y) => (x && y != null ? ((y - x) / Math.abs(x)) * 100 : null);
   const strength = (v, kind) => (v != null && kind === "bound" ? `C = ${fmt(v, 4)}` : fmt(v, 4));
-  const inBoth = (S, ch) => S.channels.find((x) => x.channel === ch);
-  const channels = res ? [...new Set([...res.summary_a.channels, ...res.summary_b.channels].map((c) => c.channel))].sort() : [];
   return (
     <div className="slabs">
       <section className="slab">
@@ -183,11 +181,8 @@ function CompareView({ runs, a }) {
           <table className="tbl small">
             <thead><tr><th>channel</th><th>χ²/N A</th><th>χ²/N B</th></tr></thead>
             <tbody>
-              {channels.map((ch) => (
-                <tr key={ch}><td>{ch}</td>{[res.summary_a, res.summary_b].map((S, k) => {
-                  const c = inBoth(S, ch);
-                  return <td key={k}>{fmt(over(c?.chi2, c?.n), 4)}</td>;
-                })}</tr>
+              {res.channels.map((c) => (
+                <tr key={c.name}><td>{c.name}</td>{[c.a, c.b].map((x, k) => <td key={k}>{fmt(over(x?.chi2, x?.n), 4)}</td>)}</tr>
               ))}
               <tr className="total"><td>total</td><td>{fmt(over(res.summary_a.total_chi2, res.summary_a.n), 4)}</td><td>{fmt(over(res.summary_b.total_chi2, res.summary_b.n), 4)}</td></tr>
             </tbody>
@@ -225,7 +220,7 @@ function CompareView({ runs, a }) {
                         {k === 0 && <td rowSpan={l.channels.length + 1}><Jpi l={l} /></td>}
                         {k === 0 && <td rowSpan={l.channels.length + 1}>{l.E_a != null ? l.E_a.toFixed(3) : "–"}</td>}
                         {k === 0 && <td rowSpan={l.channels.length + 1}>{l.E_b != null ? l.E_b.toFixed(3) : "–"}</td>}
-                        <td>{res.pairs[c.R] || c.R}</td><td>{c.kind === "gamma" ? c.mult : c.l}</td><td>{c.s}</td>
+                        <td>{c.pair}</td><td>{c.kind === "gamma" ? c.mult : c.l}</td><td>{c.s}</td>
                         <td>{strength(c.a, c.kind)}</td><td>{strength(c.b, c.kind_b)}</td>
                         <td className={p != null && Math.abs(p) > 50 ? "flag" : ""}>{p == null ? "–" : `${p > 0 ? "+" : ""}${p.toFixed(1)}%`}</td>
                       </tr>

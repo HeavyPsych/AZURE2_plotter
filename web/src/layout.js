@@ -206,7 +206,7 @@ export const sameKey = (a, b) => !!a && !!b && Math.abs((a.angle ?? 0) - (b.angl
   && ((a.twins || b.twins) && a.emin != null && b.emin != null ? a.emin === b.emin && a.emax === b.emax : (a.occurrence ?? 0) === (b.occurrence ?? 0));
 const cmp = (a, b) => (a == null ? (b == null ? 0 : 1) : b == null ? -1 : a > b ? 1 : a < b ? -1 : 0);
 // equal in the sorted column: by channel, angle (integrated last), source, deck order
-export const segmentTies = (a, b) => cmp(a.channel, b.channel) || cmp(diffAngle(a), diffAngle(b))
+export const segmentTies = (a, b) => cmp(a.place ?? a.channel, b.place ?? b.channel) || cmp(diffAngle(a), diffAngle(b))
   || cmp(a.source || a.file, b.source || b.file) || a.order - b.order;
 
 // The series of a panel by increasing angle. What belongs to one segment (its data, fit and band) stays together, in

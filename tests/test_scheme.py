@@ -86,7 +86,7 @@ def test_csv_holds_the_drawn_levels_with_their_widths(p11b):
     assert len(r) == 1 and r[0]["J"] == "0" and r[0]["parity"] == "+"
     assert float(r[0]["Gamma_p0_MeV"]) == pytest.approx(2.222209e-3)
     assert float(r[0]["Gamma_total_MeV"]) == pytest.approx(6.466868e-3)
-    assert r[0]["Gamma_p1_MeV"] == ""                          # bound channel: an ANC, not a width of zero
+    assert r[0]["Gamma_p(2.12)_MeV"] == ""                          # bound channel: an ANC, not a width of zero
 
 
 def test_labels_do_not_overlap_in_the_ladder(p11b):

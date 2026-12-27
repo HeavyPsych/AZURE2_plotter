@@ -522,7 +522,8 @@ def test_a_pair_is_known_by_its_nuclei_and_its_state(tmp_path):
     """"a1" is the first excited state that a deck has: 2.186 MeV in one, 3.56 MeV in the other, which leaves 2.186 out."""
     p, a = "0.5 1 0 1 0 1.00783 12 1 6 1.9 1.9 0 0 0 0 4.2 0 0 0", "0 1 1.5 -1 {} 4.0026 9.01333 2 5 1.9 9.4960 0 0 0 0 5.1 0 0 0"
     full, less = deck_with(tmp_path, "full", p, a.format(0), a.format(2.186), a.format(3.56)), deck_with(tmp_path, "less", a.format(3.57), a.format(0), p)
-    assert full.pair_info(3)["short"] == less.pair_info(1)["short"] == "a1"
+    assert full.pair_info(3)["old_short"] == less.pair_info(1)["old_short"] == "a1"               # the names until 2026-12-27
+    assert full.pair_info(3)["short"] == "a(2.19)" and less.pair_info(1)["short"] == "a(3.57)"
     assert cs.same_pairs(full, less) == {1: 3, 2: 2, 4: 1} and cs.same_pairs(less, full) == {1: 4, 2: 2, 3: 1}
     x = named_like([(0.5, 1, 14.0)], pair=3)                    # a1 of the first is not a1 of the second
     assert cs.match_params(x, named_like([(0.5, 1, 14.0)], pair=1), cs.same_pairs(full, less)) == []

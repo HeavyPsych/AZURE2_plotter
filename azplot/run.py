@@ -68,31 +68,44 @@ class Run:
         return os.path.join(self.output_dir, name)
 
     # ------------------------------------------------------------ labels
-    def _excitation_index(self, pair):
-        """0 for the lowest e2 among pairs with the same partners, 1 for the next ..."""
-        same = sorted({p.e2 for p in self.deck.pairs.values()
-                       if (p.m1, p.m2, p.z1, p.z2, p.ptype) == (pair.m1, pair.m2, pair.z1, pair.z2, pair.ptype)})
-        return same.index(pair.e2) if pair.e2 in same else 0
-
     def pair_info(self, key):
+        """short: a0 for the ground state and a(3.03) for the state at 3.03 MeV. The place of a state among those of the deck says
+        nothing: a deck that leaves one out would give the next one its name."""
         p = self.deck.pairs.get(key)
         if p is None:
-            return dict(key=key, short=f"R{key}", tex=f"$R_{{{key}}}$")
-        idx = self._excitation_index(p)
-        heavy = physics.nuclide_tex(p.z2, int(round(p.m2)))
-        if p.is_gamma:
-            short, light = f"g{idx}", r"\gamma"
+            return dict(key=key, short=f"R{key}", old_short=f"R{key}", light=f"R{key}", tex=f"$R_{{{key}}}$", e2=0.0)
+        same = [q.e2 for q in self.deck.pairs.values() if (q.m1, q.m2, q.z1, q.z2, q.ptype) == (p.m1, p.m2, p.z1, p.z2, p.ptype)]
+        heavy, a = physics.nuclide_tex(p.z2, int(round(p.m2))), int(round(p.m1))
+        light, light_tex = ("g", r"\gamma") if p.is_gamma else physics.LIGHT.get((p.z1, a)) or (f"Z{p.z1}A{a}", physics.nuclide_tex(p.z1, a))
+        if p.e2 < GROUND:
+            short, tex = f"{light}0", f"${heavy}+{light_tex}{'' if len(same) == 1 and key == 1 else '_{0}'}$"
         else:
-            sym = physics.LIGHT.get((p.z1, int(round(p.m1))))
-            short, light = (sym[0], sym[1]) if sym else (f"Z{p.z1}A{int(round(p.m1))}",
-                                                       physics.nuclide_tex(p.z1, int(round(p.m1))))
-            short = f"{short}{idx}"
-        alone = sum(1 for q in self.deck.pairs.values()
-                    if (q.m1, q.m2, q.z1, q.z2, q.ptype) == (p.m1, p.m2, p.z1, p.z2, p.ptype)) == 1
-        sub = "" if (alone and key == 1) else f"_{{{idx}}}"
-        tex = self.pair_label_overrides.get(key) or f"${heavy}+{light}{sub}$"
-        return dict(key=key, short=short, tex=tex, m1=p.m1, m2=p.m2, z1=p.z1, z2=p.z2, e2=p.e2,
+            others = [e for e in set(same) if e != p.e2]
+            E = next((t for t in (f"{p.e2:.{k}f}" for k in range(2, 6)) if float(t) and all(f"{e:.{len(t.split('.')[1])}f}" != t for e in others)), f"{p.e2:g}")
+            short, tex = f"{light}({E})", f"${heavy}^{{*}}({E})+{light_tex}$"
+        return dict(key=key, short=short, old_short=f"{light}{sorted(set(same)).index(p.e2)}", light=light,
+                    tex=self.pair_label_overrides.get(key) or tex, m1=p.m1, m2=p.m2, z1=p.z1, z2=p.z2, e2=p.e2,
                     sep_e=p.sep_e, threshold=p.threshold, radius=p.radius, gamma=p.is_gamma)
+
+    def _entrances(self):
+        return {s.entrance for s in (*self.deck.active_data_segments(), *self.deck.active_test_segments())}
+
+    def _entrance_name(self, key):
+        return re.sub(r"0$", "", self.pair_info(key)["short"]) if self.deck.pairs.get(key) else f"R{key}"
+
+    def channel_name(self, entrance, exit_):
+        """p0, or p>p0 in a deck whose data start from more than one pair"""
+        name = self.pair_info(exit_)["short"]
+        return f"{self._entrance_name(entrance)}>{name}" if len(self._entrances()) > 1 else name
+
+    def channel_tex(self, entrance, exit_):
+        tex = self.pair_info(exit_)["tex"]
+        return f"{tex} (from {self.pair_info(entrance)['tex']})" if len(self._entrances()) > 1 else tex
+
+    def _channel_place(self, entrance, exit_):
+        """For lists: by entrance, light particle and energy of the state, so p0, p(4.44), p(10.30)"""
+        q = self.pair_info(exit_)
+        return self._entrance_name(entrance), q["light"], q["e2"]
 
     def kinematics(self, entrance_key):
         p = self.deck.pairs[entrance_key]
@@ -202,6 +215,7 @@ class Run:
         src = self._sources()
         out, problems = [], []
         active = self.deck.active_data_segments()
+        places = [(self.channel_name(*k), *k) for k in sorted({(s.entrance, s.exit) for s in active}, key=lambda k: (*self._channel_place(*k), k))]
         for gidx, s in enumerate(active, start=1):
             key = outputs.segment_output_key(s)
             found = self._blocks_of(key, "out")
@@ -211,13 +225,14 @@ class Run:
                 problems.append(said)
             base = os.path.basename(s.raw_path)
             meta = src.get(base, {})
-            ex = self.pair_info(s.exit)
-            source = meta.get("source", "").strip().rstrip(",")
-            auto = f"{ex['short']} {source.split(',')[0] if source else base}" + \
-                   (f" {s.angle:g}°" if s.isdiff == 1 else "")
-            seg = dict(index=s.index, order=gidx, entrance=s.entrance, exit=s.exit, channel=ex["short"],
-                       channel_tex=ex["tex"], isdiff=s.isdiff, angle=s.angle, file=base, path=s.path,
-                       source=source, who=source_name(source, base), label=auto, emin_lab=s.emin, emax_lab=s.emax,
+            name, source = self.channel_name(s.entrance, s.exit), meta.get("source", "").strip().rstrip(",")
+            rest = f" {source.split(',')[0] if source else base}"
+            old = f"{self.pair_info(s.exit)['old_short']}{rest}" + (f" {s.angle:g}°" if s.isdiff == 1 else "")
+            # old_label: the text that the app gave until 2026-12-27; saved figures have it
+            seg = dict(index=s.index, order=gidx, entrance=s.entrance, exit=s.exit, channel=name, place=places.index((name, s.entrance, s.exit)),
+                       channel_tex=self.channel_tex(s.entrance, s.exit), isdiff=s.isdiff, angle=s.angle, file=base, path=s.path,
+                       source=source, who=source_name(source, base), label=name + rest + (f" {s.angle:g}°" if s.isdiff == 1 else ""), old_label=old,
+                       emin_lab=s.emin, emax_lab=s.emax,
                        n=None if block is None else int(block.shape[0]),
                        ncol=None if block is None else int(block.shape[1]))
             if block is not None and block.shape[1] >= 9:
@@ -247,14 +262,14 @@ class Run:
             if b is None:
                 continue
             fname = outputs.output_file(self.output_dir, t.entrance, t.exit, "extrap")
-            ex = self.pair_info(t.exit)
+            name = self.channel_name(t.entrance, t.exit)
             ang = ""
             if t.isdiff in (1, 5, 7, 8):             # differential; 1 is at lab angles, the others at c.m. angles
                 span = f"{t.amin:g}" + (f"-{t.amax:g}" if t.amax > t.amin else "")
                 ang = f" {span}°" + ("" if t.isdiff == 1 else " c.m.")
-            res.append(dict(index=t.index, entrance=t.entrance, exit=t.exit, channel=ex["short"],
+            res.append(dict(index=t.index, entrance=t.entrance, exit=t.exit, channel=name,
                             isdiff=t.isdiff, angle=t.amin, astep=t.astep, n=int(b.shape[0]),
-                            label=f"{ex['short']} extrap{ang} ({t.emin:g}-{t.emax:g} MeV lab)",
+                            label=f"{name} extrap{ang} ({t.emin:g}-{t.emax:g} MeV lab)",
                             mtime=os.path.getmtime(fname),
                             band=os.path.exists(fname + ".band")))
         return res
@@ -375,16 +390,17 @@ class Run:
         for s in segs:
             if s.get("chi2") is None:
                 continue
-            c = chans.setdefault(s["channel"], dict(channel=s["channel"], tex=s["channel_tex"], chi2=0.0, n=0))
+            c = chans.setdefault(s["channel"], dict(channel=s["channel"], tex=s["channel_tex"], place=s["place"], pair=(s["entrance"], s["exit"]), chi2=0.0, n=0))
             c["chi2"] += s["chi2"]; c["n"] += s["n"]
         total = sum(c["chi2"] for c in chans.values()); n = sum(c["n"] for c in chans.values())
         odd = [s["label"] for s in segs if s.get("chi2") is not None and not math.isfinite(s["chi2"])]
         if odd:
             problems = problems + [f"χ² is not a number (nan in the output) for {_some(odd)}"]
-        return dict(channels=sorted(chans.values(), key=lambda c: c["channel"]), total_chi2=total, n=n,
+        return dict(channels=sorted(chans.values(), key=lambda c: c["place"]), total_chi2=total, n=n,
                     problems=problems + self.level_notes())
 
 
+GROUND = 0.001               # MeV: a state below this is the ground state
 SAME_LEVEL = 0.5             # MeV: two levels of the same J^pi further apart than this are different levels
 
 

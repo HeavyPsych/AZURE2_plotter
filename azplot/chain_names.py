@@ -293,12 +293,12 @@ def _jpi(J, pi):
 
 
 def pair_tex(short):
-    """p0 -> p with the index 0, in roman; a1 -> alpha with 1."""
-    m = re.fullmatch(r"([a-z]+)(\d*)", short)
+    """p0 -> p with the index 0, in roman; a(3.03) -> alpha(3.03)."""
+    m = re.fullmatch(r"([a-z]+)(\d*)(\([\d.]+\))?", short)
     light = {v[0]: v[1] for v in physics.LIGHT.values()} | {"g": r"\gamma"}
     if not m or m[1] not in light:
         return short
-    return f"${light[m[1]]}_{{{m[2]}}}$" if m[2] else f"${light[m[1]]}$"
+    return (f"${light[m[1]]}_{{{m[2]}}}$" if m[2] else f"${light[m[1]]}$") + (m[3] or "")
 
 
 def _describe(p, twin, short):

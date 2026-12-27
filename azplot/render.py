@@ -661,7 +661,7 @@ def one_per_source(lay, get_run):
             if g:
                 name = g.get("who") or g["label"].removesuffix(f" {g['angle']:g}°")
                 look = (s["color"] or f"automatic {k}", *(s[f] for f in ("marker", "ms", "mec", "mew", "mfc", "alpha")))
-                sets.append((p, k, g.get("who") or g["file"], look, name, s["label"] == g["label"]))
+                sets.append((p, k, g.get("who") or g["file"], look, name, s["label"] in (g["label"], g.get("old_label"))))
         panels.append([t for t in sets if t[5] and all(u[3] == t[3] for u in sets if u[2] == t[2])])
         fits = [k for k in shown if p["series"][k]["kind"] == "fit"]
         if mode == "panel" and len({p["series"][k]["run"] for k in fits}) > 1:

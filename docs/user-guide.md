@@ -158,7 +158,11 @@ sets the panel's legend starts hidden.
 - **Levels** lists ℓ (for γ channels the multipole), s, γ_int, Γ or ANC, θ² and θ̃² beside the level scheme. The last row of each
   level has Γ_tot and the sums of θ² and θ̃² over its channels. Values and sums above 1 are highlighted.
 - **Fit progress** reads `run.log` and refreshes while a fit runs.
-- **Compare** shows two runs side by side, per segment and per level. A data set or a level that only one of them has is listed with "–" for
+- **Names of channels:** p0 is the ground state, p(4.44) the state at 4.44 MeV, in every deck the same. With data from two entrance channels the
+  entrance stands in front: p>p0, a>p0. In figures and tables the state is ¹²C*(4.44) + p. A name typed under **Runs, Edit pair labels** wins
+  there. Figures saved before 2026-12-27 keep their texts, such as p1.
+- **Compare** shows two runs side by side, per channel, per segment and per level. Channels are joined by their nuclei and the nearest energy of the
+  state, up to 0.1 MeV apart: "p(1.64) / p(1.68)" is one state with two energies in the two decks. A data set or a level that only one of them has is listed with "–" for
   the other. Levels of the same Jπ are paired closest first, up to 0.5 MeV apart. An ANC (`C = …`) and a width have no change in %.
 - "–" stands for a number that is missing or is `nan` in AZURE2's output. The reason is at the top of the page.
 

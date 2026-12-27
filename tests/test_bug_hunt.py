@@ -136,3 +136,87 @@ def test_same_data_under_other_pair_numbers(tmp_path):
     assert chain_stats.points(runs[0]) == 12
     assert chain_stats.same_data(runs[0], runs[1]) and chain_stats.same_data(runs[1], runs[0])
     assert not chain_stats.same_data(runs[0], runs[2]) and not chain_stats.same_data(runs[1], runs[2])             # another exit
+
+
+# ------------------------------------------------------------------ names of channels: the state by its energy, and the entrance where a deck has two
+def _named(tmp_path, *pairs, **more):
+    pairs = dict(enumerate(pairs, 1))
+    return M.made_run(tmp_path, [(M.seg("a.dat"), M.block(ECM, 60, 0.1, 0.11, 0.01))], pairs=pairs, **more)
+
+
+def test_an_excited_state_is_named_by_its_energy(tmp_path):
+    """"a1" was the lowest excited state in the deck, so 9.641 MeV was g2 in one deck and g3 in another"""
+    x = M.excited
+    run = _named(tmp_path, M.P12C, x(M.P12C, 4.4389), x(M.P12C, 7.6541), x(M.A9B, 2.361), x(M.G13N, 0.0004), x(M.G13N, 2.3612), x(M.G13N, 2.3649), pair_labels={3: "Hoyle"})
+    assert [run.pair_info(k)["short"] for k in range(1, 8)] == ["p0", "p(4.44)", "p(7.65)", "a(2.36)", "g0", "g(2.361)", "g(2.365)"]
+    assert [run.pair_info(k)["tex"] for k in (1, 2, 3, 4, 5)] == [
+        r"$^{12}\mathrm{C}+\mathrm{p}_{0}$", r"$^{12}\mathrm{C}^{*}(4.44)+\mathrm{p}$", "Hoyle", r"$^{9}\mathrm{B}^{*}(2.36)+\alpha$", r"$^{13}\mathrm{N}+\gamma_{0}$"]
+    assert _named(tmp_path / "alone", M.P12C, M.A9B).pair_info(1)["tex"] == r"$^{12}\mathrm{C}+\mathrm{p}$"             # one state: no index, as before
+    assert run.segments()[0][0]["channel"] == "p0"
+
+
+def test_two_entrance_channels_are_kept_apart(tmp_path):
+    from azplot import latex
+    sets = [(M.seg("a.dat"), M.block(ECM, 60, 0.1, 0.12, 0.01)), (M.seg("b.dat", entrance=2, energies=(0, 30)), M.block(ECM, 60, 0.1, 0.11, 0.01, M.A9B)),
+            (M.seg("c.dat", exit=4, energies=(4, 20)), M.block(ECM + 5, 60, 0.1, 0.10, 0.01))]
+    run = M.made_run(tmp_path, sets)
+    segs, problems = run.segments()
+    assert problems == [] and [s["channel"] for s in segs] == ["p>p0", "a>p0", "p>p(4.44)"]
+    assert {c["channel"]: round(c["chi2"]) for c in run.summary()["channels"]} == {"a>p0": 6, "p>p0": 24, "p>p(4.44)": 0}
+    assert [c["channel"] for c in run.summary()["channels"]] == ["a>p0", "p>p0", "p>p(4.44)"]
+    assert [s["label"] for s in segs] == ["p>p0 a.dat 60°", "a>p0 b.dat 60°", "p>p(4.44) c.dat 60°"]
+    tex = latex.datasets_table(run)
+    assert tex.count("total") == 3 and r"(from $^{9}\mathrm{B}+\alpha$)" in tex.replace("_{0}", "")
+    one = M.made_run(tmp_path / "one", sets[:1] + sets[2:])
+    assert [s["channel"] for s in one.segments()[0]] == ["p0", "p(4.44)"] and "from" not in latex.datasets_table(one)
+
+
+def test_the_ground_state_comes_first_in_lists(tmp_path):
+    from azplot import latex
+    e = {4: 5.0, 5: 11.5, 1: 0.0}
+    pairs = {1: M.P12C, 4: M.P12C1, 5: M.excited(M.P12C, 10.3)}
+    run = M.made_run(tmp_path, [(M.seg(f"{k}.dat", exit=k, energies=(0, 30)), M.block(ECM + e[k], 60, 0.1, 0.11, 0.01)) for k in e], pairs=pairs)
+    assert [c["channel"] for c in run.summary()["channels"]] == ["p0", "p(4.44)", "p(10.30)"]
+    assert [s["place"] for s in run.segments()[0]] == [1, 2, 0]
+    tex = latex.datasets_table(run)
+    assert tex.index("1.dat") < tex.index("4.dat") < tex.index("5.dat")
+
+
+def test_compare_joins_channels_by_nuclei_and_nearest_energy(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import server
+    monkeypatch.setattr(server, "RUNS_FILE", str(tmp_path / "runs.json"))
+    c = TestClient(server.app)
+    b = lambda e: M.block(ECM + e, 60, 0.1, 0.11, 0.01)
+    x, ids = M.excited, []
+    decks = [{1: M.P12C, 2: x(M.P12C, 1.64), 3: x(M.P12C, 2.4), 4: M.A9B}, {1: M.P12C, 2: x(M.P12C, 3.0), 5: x(M.P12C, 1.68), 6: M.A9B}]
+    for n, (pairs, exits) in enumerate(zip(decks, ((1, 2, 3), (1, 5, 2)))):
+        out, deck = M.write_run(tmp_path / str(n), [(M.seg(f"{k}.dat", exit=q, energies=(0, 30)), b(5)) for k, q in enumerate(exits)], pairs=pairs)
+        ids.append(c.post("/api/runs", json=dict(output_dir=out, deck=deck, label=str(n))).json()["id"])
+    r = c.get(f"/api/compare?a={ids[0]}&b={ids[1]}").json()
+    assert [(q["name"], q["a"] and q["a"]["n"], q["b"] and q["b"]["n"]) for q in r["channels"]] == [
+        ("p0", 6, 6), ("p(1.64) / p(1.68)", 6, 6), ("p(2.40)", 6, None), ("p(3.00)", None, 6)]
+    assert [(s["file"], s["n_a"], s["n_b"]) for s in r["segments"]] == [("0.dat", 6, 6), ("1.dat", 6, 6), ("2.dat", 6, None), ("2.dat", None, 6)]
+    assert r["channels"][1]["a"]["chi2"] == pytest.approx(6) and [s["place"] for s in r["segments"]] == [0, 1, 2, 3]
+
+
+def test_legend_texts_of_saved_figures_are_still_known(tmp_path):
+    """A figure that was saved with "p1 ..." is tidied as before: the two sets of one source stand once in the legend"""
+    sets = [(M.seg(f"Author2001_{k}.dat", 60 + 30 * k, exit=4, energies=(0, 30)), M.block(ECM + 5, 60 + 30 * k, 0.1, 0.11, 0.01)) for k in (0, 1)]
+    run = M.made_run(tmp_path, sets)
+    segs = run.segments()[0]
+    assert [s["old_label"] for s in segs] == ["p1 Author2001_0.dat 60°", "p1 Author2001_1.dat 90°"]
+    for name in ("old_label", "label"):
+        lay = render.normalize(M.panel(1, 2))
+        lay["figure"]["legend"]["mode"] = "panel"
+        data = [s for s in lay["panels"][0]["series"] if s["kind"] == "data"]
+        for s, g in zip(data, segs):
+            s.update(label=g[name], color="#E69F00")
+        render.one_per_source(lay, {"r": run}.get)
+        assert [(s["label"], s["in_legend"]) for s in lay["panels"][0]["series"] if s["kind"] == "data"] == [("Author (2001)", True), ("Author (2001)", False)], name
+
+
+def test_mcmc_writes_the_state_in_roman_letters():
+    from azplot.chain_names import pair_tex
+    assert pair_tex("a0") == r"$\alpha_{0}$" and pair_tex("a(3.03)") == r"$\alpha$(3.03)" and pair_tex("g(9.64)") == r"$\gamma$(9.64)"
