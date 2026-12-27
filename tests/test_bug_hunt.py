@@ -220,3 +220,33 @@ def test_legend_texts_of_saved_figures_are_still_known(tmp_path):
 def test_mcmc_writes_the_state_in_roman_letters():
     from azplot.chain_names import pair_tex
     assert pair_tex("a0") == r"$\alpha_{0}$" and pair_tex("a(3.03)") == r"$\alpha$(3.03)" and pair_tex("g(9.64)") == r"$\gamma$(9.64)"
+
+
+# ------------------------------------------------------------------ ratio data: "... file 1 1 2 1 1 60 1 4 60" (advanced, operation 1), from AZURE2's SegLine.h
+@pytest.mark.parametrize("more, ratio", [(" 1 1 1 1 2 60", True), (" 1 1 -1 1 1 2 60 0.5", True), (" 1 0 1 1 2 60", False), (" 0 1", False), ("", False)])
+def test_ratio_segments_of_the_deck(tmp_path, more, ratio):
+    from azplot.azr import parse_deck
+    deck = parse_deck(M.write_run(tmp_path, [(M.seg("a_b.dat", more=more), None)], tests=[
+        f"1 1 1 0.4 2.0 0.1 60 60 0 1{more}", f"1 1 1 0.4 2.0 0.1 0 0 0 2 0.5 0{more}", f"1 1 1 0.4 2.0 0.1 0 0 0 3 4{more}"])[1])
+    assert [s.ratio for s in deck.data_segments] == [ratio] and [t.ratio for t in deck.test_segments] == [ratio] * 3
+    assert deck.data_segments[0].raw_path == "data/a_b.dat"
+
+
+@pytest.mark.parametrize("quantity", ["xs", "S"])
+def test_ratios_are_drawn_as_they_are(tmp_path, quantity):
+    """1.5 was drawn as 1500 mb/sr, and as an S-factor in a panel of S-factors"""
+    values = np.linspace(0.5, 1.5, 6)
+    run = M.made_run(tmp_path, [(M.seg("a.dat", more=" 1 1 1 1 4 60"), M.block(ECM, 60, values, values, 0.05))], tests=["1 1 1 0.4 2.2 0.1 60 60 0 1 1 1 1 1 4 60"],
+                     extraps={(1, 1): [M.block(np.arange(0.4, 2.21, 0.1) * 12 / 13.00783, 60, 0.7, 0, 0)[:, :5]]})
+    assert run.segments()[0][0]["ratio"] and run.extrap_blocks()[0]["ratio"]
+    for points, lines, ylabel, _, warnings in M.drawn(M.panel(1, dict(kind="extrap", test=1), quantity=quantity, unit="ub" if quantity == "xs" else "auto"), run):
+        assert np.allclose(points[0][1], values) and any(np.allclose(y[:3], 0.7) for _, y in lines), warnings
+        assert ylabel == "Ratio"
+
+
+def test_ratios_are_not_in_the_views_of_a_channel(tmp_path):
+    from azplot import plotly_fig
+    b = lambda: M.block(ECM, 60, 0.1, 0.11, 0.01)
+    run = M.made_run(tmp_path, [(M.seg("a.dat"), b()), (M.seg("r.dat", 90, more=" 1 1 1 1 4 90"), b())])
+    groups = plotly_fig.channel_groups(run, 1, 1, "xs", "Ecm")[1]
+    assert [d["seg"]["file"] for g in groups for d in g["data"]] == ["a.dat"] and plotly_fig.channel_choices(run) == []

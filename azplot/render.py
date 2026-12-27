@@ -221,8 +221,8 @@ def same_set(run, order, other, mine=None, theirs=None):
     every = theirs = other.segments()[0] if theirs is None else theirs
     s = mine[order - 1]
     pairs = [run.pair_info(s[k]) for k in ("entrance", "exit")]
-    kind = observable(s["isdiff"])
-    alike = lambda r, segs: [t for t in segs if t["file"] == s["file"] and observable(t["isdiff"]) == kind
+    kind = segment_observable(s)
+    alike = lambda r, segs: [t for t in segs if t["file"] == s["file"] and segment_observable(t) == kind
                              and all(_same_pair(p, r.pair_info(t[k])) for p, k in zip(pairs, ("entrance", "exit")))]
     mine, theirs = alike(run, mine), alike(other, theirs)
     at_angle = lambda t: kind == "xs_int" or (t["isdiff"] == s["isdiff"] and abs(t["angle"] - s["angle"]) < 1e-6)
@@ -304,6 +304,12 @@ def observable(isdiff, test=False):
     return "xs_diff" if isdiff in ((1, 5) if test else (1, 4)) else "xs_int"
 
 
+def segment_observable(seg, test=False):
+    """observable() of a segment, as the deck has it or as Run.segments() and Run.extrap_blocks() give it: a ratio is one of any kind."""
+    ratio, isdiff = (seg.get("ratio"), seg["isdiff"]) if isinstance(seg, dict) else (seg.ratio, seg.isdiff)
+    return "ratio" if ratio else observable(isdiff, test)
+
+
 def deck_note(run, key, ext, warnings):
     """Say once when the deck is not the one that wrote this output file (run.py, blocks.py)."""
     said = run.problem(key, ext)
@@ -329,12 +335,12 @@ def _series_arrays(run, series, warnings):
             if b is None:
                 warnings.append(f"no .out.band file for segment {order} in run {run.label}")
                 return None
-            return seg.entrance, observable(seg.isdiff), b, "band"
+            return seg.entrance, segment_observable(seg), b, "band"
         b, seg = run.block(order)
         if b is None or b.shape[1] < 9:
             warnings.append(f"no output block for segment {order} in run {run.label}")
             return None
-        return seg.entrance, observable(seg.isdiff), b, kind
+        return seg.entrance, segment_observable(seg), b, kind
     if kind in ("extrap", "band"):
         b, t = run.extrap_block(series.get("test"), "band" if kind == "band" else "extrap")
         if t is not None:
@@ -350,12 +356,12 @@ def _series_arrays(run, series, warnings):
             if not len(b):
                 warnings.append(f"series '{series.get('label')}': no extrapolated point inside the chosen energy range")
                 return None
-        return t.entrance, observable(t.isdiff, test=True), b, kind
+        return t.entrance, segment_observable(t, test=True), b, kind
     warnings.append(f"unknown series kind {kind}")
     return None
 
 
-NO_S_FACTOR = ("phase", "ay")          # observables that are plotted as they are
+NO_S_FACTOR = ("phase", "ay", "ratio")          # observables that are plotted as they are
 
 
 def series_values(kind, b, quantity, obs=None):
@@ -409,6 +415,8 @@ def _auto_ylabel(panel, obs):
         return "Phase shift"
     if obs == "ay":
         return r"$A_y$"
+    if obs == "ratio":
+        return "Ratio"
     per_sr = obs in ("xs_diff", "ay_xs")
     u = UNIT_TEX[_unit(panel)]
     if panel["quantity"] == "S":
@@ -437,7 +445,7 @@ def extrap_curves(run, entrance, exit_, obs):
     segment), its isDiff and deck angle (lab for isDiff 1, c.m. for the others), and its block."""
     out = []
     for t in run.extrap_blocks():
-        if (t["entrance"], t["exit"]) != (entrance, exit_) or observable(t["isdiff"], test=True) != obs:
+        if (t["entrance"], t["exit"]) != (entrance, exit_) or segment_observable(t, test=True) != obs:
             continue
         b, _ = run.extrap_block(t["index"])
         for k, part in enumerate(_angle_parts(b)):
@@ -617,7 +625,7 @@ def with_extraps(lay, get_run, channel_views=False):
             b, seg = g["run"].block(order)
             deck_note(g["run"], (seg.entrance, seg.exit), "extrap", out)
             found = [] if b is None or not len(b) else \
-                match_extrap(extrap_curves(g["run"], seg.entrance, seg.exit, observable(seg.isdiff)), b, seg.isdiff)
+                match_extrap(extrap_curves(g["run"], seg.entrance, seg.exit, segment_observable(seg)), b, seg.isdiff)
             rng = extrap_range(chosen, g["run"].kinematics(seg.entrance)) if chosen else None
             notes.check(g["run"], g["run"].segments()[0][order - 1]["label"], found, b, rng)
             found = cut_extrap(found, rng)

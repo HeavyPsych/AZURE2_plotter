@@ -3,6 +3,11 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **A ratio of two cross sections was drawn in mb/sr** (2026-12-27, bug hunt).
+  - Symptom: a ratio of 1.5 stood at 1500 on an axis in mb/sr, or was changed into an S-factor.
+  - Cause: the end of a segment line, which says that the data are a ratio, was not read.
+  - Fix: `ratio` of a segment, from the deck, and `render.segment_observable`. Not checked on real data: no deck at hand has a ratio. The tests are
+    made up from AZURE2's `SegLine.h` and `ExtrapLine.h`.
 - **The same excited state had another name in another deck, and two entrance channels had one name** (2026-12-27, bug hunt).
   - Symptom: the 9.64 MeV state of ¹²C was g2 in one run and g3 in another. A deck with only α₁ called it a0. In a deck with p and α as entrance,
     (p,p) and (α,p) stood in one line with one χ². Compare put different states side by side.

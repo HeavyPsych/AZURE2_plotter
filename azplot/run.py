@@ -230,7 +230,7 @@ class Run:
             old = f"{self.pair_info(s.exit)['old_short']}{rest}" + (f" {s.angle:g}°" if s.isdiff == 1 else "")
             # old_label: the text that the app gave until 2026-12-27; saved figures have it
             seg = dict(index=s.index, order=gidx, entrance=s.entrance, exit=s.exit, channel=name, place=places.index((name, s.entrance, s.exit)),
-                       channel_tex=self.channel_tex(s.entrance, s.exit), isdiff=s.isdiff, angle=s.angle, file=base, path=s.path,
+                       channel_tex=self.channel_tex(s.entrance, s.exit), isdiff=s.isdiff, ratio=s.ratio, angle=s.angle, file=base, path=s.path,
                        source=source, who=source_name(source, base), label=name + rest + (f" {s.angle:g}°" if s.isdiff == 1 else ""), old_label=old,
                        emin_lab=s.emin, emax_lab=s.emax,
                        n=None if block is None else int(block.shape[0]),
@@ -268,7 +268,7 @@ class Run:
                 span = f"{t.amin:g}" + (f"-{t.amax:g}" if t.amax > t.amin else "")
                 ang = f" {span}°" + ("" if t.isdiff == 1 else " c.m.")
             res.append(dict(index=t.index, entrance=t.entrance, exit=t.exit, channel=name,
-                            isdiff=t.isdiff, angle=t.amin, astep=t.astep, n=int(b.shape[0]),
+                            isdiff=t.isdiff, ratio=t.ratio, angle=t.amin, astep=t.astep, n=int(b.shape[0]),
                             label=f"{name} extrap{ang} ({t.emin:g}-{t.emax:g} MeV lab)",
                             mtime=os.path.getmtime(fname),
                             band=os.path.exists(fname + ".band")))

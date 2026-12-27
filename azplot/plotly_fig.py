@@ -305,7 +305,7 @@ def channel_choices(run):
     segs, _ = run.segments()
     found = {}
     for s in segs:
-        if render.observable(s["isdiff"]) == "xs_diff":
+        if render.segment_observable(s) == "xs_diff":
             found.setdefault((s["entrance"], s["exit"]), set()).add(round(s["angle"], 1))
     return sorted(((k, len(v)) for k, v in found.items() if len(v) >= 2), key=lambda t: (-t[1], t[0]))
 
@@ -335,7 +335,7 @@ def channel_groups(run, entrance, exit_, quantity, frame, angles="all", extrap=F
         return dict(ex_x=x, ex_y=render.series_values("extrap", E, quantity)[0][at], ex_th=E[at, 2])
 
     for s in segs:
-        if s["entrance"] != entrance or s["exit"] != exit_ or render.observable(s["isdiff"]) != "xs_diff":
+        if s["entrance"] != entrance or s["exit"] != exit_ or render.segment_observable(s) != "xs_diff":
             continue
         b, _ = run.block(s["order"])
         if b is None or b.ndim != 2 or b.shape[1] < 9 or not len(b):

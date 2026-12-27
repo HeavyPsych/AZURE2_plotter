@@ -73,6 +73,7 @@ class DataSegment:
     eshift_free: bool = False    # varied by the fit, or with an error
     eshift_error: float = 0.0    # MeV
     vary_eshift: bool = False    # varied by the fit
+    ratio: bool = False          # the values are ratios of two cross sections (an advanced segment)
 
     @property
     def angle(self) -> float:
@@ -92,6 +93,7 @@ class TestSegment:
     amax: float
     astep: float
     isdiff: int          # 0 integrated, 1 differential, 3 angular distribution, 4 total capture
+    ratio: bool = False
 
 
 @dataclass
@@ -183,6 +185,11 @@ def _rest_after(line: str, n: int) -> str:
     return line[i:]
 
 
+def _is_ratio(toks) -> bool:
+    """The end of a segment line: isAdvanced operationType numComponents ... (SegLine.h, ExtrapLine.h). Operation 1 is a ratio, 0 a sum."""
+    return toks[:2] == ["1", "1"]
+
+
 def _parse_seg_line(line: str, index: int, base_dir: str) -> DataSegment:
     """Both formats:
     old:         act entr exit minE maxE minA maxA isDiff [phJ phL] norm vary normErr PATH
@@ -199,7 +206,7 @@ def _parse_seg_line(line: str, index: int, base_dir: str) -> DataSegment:
     if isdiff == 2:
         i += 2
     norm = float(toks[i]); vary = int(float(toks[i + 1])); nerr = float(toks[i + 2]); i += 3
-    k, shift = 0, []
+    k, shift, rest = 0, [], []
     while i < len(toks) and k < 3 and _is_number(toks[i]):
         shift.append(float(toks[i])); i += 1; k += 1
     if i >= len(toks):
@@ -211,10 +218,10 @@ def _parse_seg_line(line: str, index: int, base_dir: str) -> DataSegment:
         if len(raw) >= 2 and raw[0] == raw[-1] == '"':
             raw = raw[1:-1]
     else:
-        raw = toks[i]
+        raw, rest = toks[i], toks[i + 1:]
     return DataSegment(index, act == 1, entr, ex, emin, emax, amin, amax, isdiff,
                        norm, vary, nerr, raw, _resolve(base_dir, raw), shift[0] if shift else 0.0, any(shift[1:]),
-                       shift[1] if len(shift) > 1 else 0.0, len(shift) > 2 and int(shift[2]) != 0)
+                       shift[1] if len(shift) > 1 else 0.0, len(shift) > 2 and int(shift[2]) != 0, _is_ratio(rest))
 
 
 def parse_deck(path: str, copy_of: str | None = None) -> Deck:
@@ -257,7 +264,8 @@ def parse_deck(path: str, copy_of: str | None = None) -> Deck:
         deck.test_segments.append(TestSegment(
             index=n, active=int(float(t[0])) == 1, entrance=int(t[1]), exit=int(t[2]),
             emin=float(t[3]), emax=float(t[4]), estep=float(t[5]), amin=float(t[6]),
-            amax=float(t[7]), astep=float(t[8]), isdiff=int(float(t[9]))))
+            amax=float(t[7]), astep=float(t[8]), isdiff=int(float(t[9])),
+            ratio=_is_ratio(t[10 + {2: 2, 3: 1}.get(int(float(t[9])), 0):])))         # J and l of a phase shift, the order of a distribution
     return deck
 
 
