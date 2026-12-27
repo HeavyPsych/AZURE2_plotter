@@ -8,7 +8,9 @@ What the numbers in the app mean, and how it reads AZURE2's files.
 - **What the columns hold** follows the segment's isDiff, as in AZURE2's `ESegment.cpp`:
   - data segments: 0 and 3 integrated, 1 and 4 differential (/sr), 2 phase shift, 7 analysing power A_y, 8 A_y·dσ/dΩ;
   - test (extrapolation) segments number them differently: 1 and 5 are differential;
-  - phase shifts and A_y are plotted as they are, with no unit factor, and the automatic y label names them.
+  - phase shifts and A_y are plotted as they are, with no unit factor, also in a panel that shows S-factors, and the automatic y label names them.
+- **χ²** is summed as AZURE2 does: ((fit − data)/error)², leaving out only points whose error is exactly 0. An error can carry the sign of
+  the value, as in A_y data; bars and pulls use its size.
 - **Output files:** a total-capture segment (isDiff 3) is written to `AZUREOut_aa=<entrance>_TOTAL_CAPTURE.out`
   whatever its exit key, as `EData::WriteOutputFiles` does; every other segment goes to `AZUREOut_aa=<entrance>_R=<exit>.out`.
 - **Deck paths:** an old-format segment line (no energy-shift fields) takes the whole rest of the line as the

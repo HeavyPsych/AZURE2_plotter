@@ -3,6 +3,21 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **One run that could not be read took the whole figure with it, and a half-written output file lost a data set** (2026-12-27, bug hunt).
+  - Symptom: a figure of two runs failed completely when the deck of one was gone. An `AZUREOut_*.out` that ended in the middle of a line, as
+    after a killed fit or a full disk, gave no data set and no message at 115 of 160 places, and an error for the whole run at 18.
+  - Cause: every number was read as it stood, the last one too, and a block became as narrow as its shortest line. Any error ended the drawing.
+  - Fix: AZURE2 ends every block with an empty line (seen in all 106 files at hand). A file that ends otherwise is reported, and a last line without
+    its end is left out. A run that cannot be read costs only its own panels, and the warning says why.
+  - Checked: a file cut at each of its last 329 places: complete points only, all of them right, and a message each time.
+- **Phase shifts and A_y were multiplied by the S-factor conversion** (2026-12-27, bug hunt).
+  - Symptom: in a panel that shows S-factors a phase shift of 21 was drawn as 71 670, with the right label "Phase shift".
+  - Cause: AZURE2 fills its S columns for every observable, and the app took them for all.
+  - Fix: `series_values` knows the observable. Checked for data, fit and extrapolation in both previews.
+- **Points with a negative error were left out of χ², and their figure failed** (2026-12-27, bug hunt, on AZURE2's own example 13N).
+  - Symptom: a total χ² of 120 414 where AZURE2 has 336 522, with all points counted in N; and "'yerr' must not contain negative values".
+  - Cause: `err > 0`, where AZURE2 has `error != 0`. Its A_y data give the error the sign of the value.
+  - Fix: the same rule as AZURE2, and the size of the error for bars and pulls. Checked against its `chiSquared.out`.
 - **The first reaction behind the About tab took a whole processor core** (2026-12-27, found by measuring, before it was finished).
   - Symptom: it looked right and moved smoothly. Firefox without a graphics card used about 130% of one core, Chrome up to 108%.
   - Cause: 13 elements, moved with `transform` 30 times a second. That spares the browser drawing the page, but not putting 13 layers together.

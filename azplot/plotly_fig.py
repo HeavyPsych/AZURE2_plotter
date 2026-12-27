@@ -358,12 +358,8 @@ def channel_groups(run, entrance, exit_, quantity, frame, angles="all", extrap=F
             if s["order"] in hidden:
                 continue
             y, e = render.series_values("data", b, quantity)
-            err = b[:, 6]
-            pull = np.full(len(b), np.nan)
-            ok = err > 0
-            pull[ok] = (b[ok, 5] - b[ok, 3]) / err[ok]
             data.append(dict(seg=s, x=np.asarray(kin.from_ecm(frame, b[:, 0]), float), ecm=b[:, 0], th=b[:, 2],
-                             y=y, e=e, pull=pull))
+                             y=y, e=e, pull=render.pulls(b)))
         th = B[order, 2][first]
         groups.append(dict(theta_lab=float(ang), theta_cm=float(np.mean(th)), theta_spread=float(np.ptp(th)),
                            fit_x=fx, fit_y=fit[order][first], fit_th=th, data=data, shown=bool(data),
@@ -877,13 +873,14 @@ class _Builder:
         for k, s in enumerate(p["series"]):
             run = self.get_run(s["run"])
             if run is None:
-                W.append(f"panel ({r},{c}): run '{s['run']}' is not loaded")
+                if (said := f"panel ({r},{c}): {self.get_run.missing(s['run'])}") not in W:
+                    W.append(said)
                 continue
             got = render._series_arrays(run, s, W)
             if got is None:
                 continue
             entr, obs, b, kind = got
-            yf = 1.0 if obs in ("phase", "ay") else yf_panel
+            yf = 1.0 if obs in render.NO_S_FACTOR else yf_panel
             if kin is None:
                 kin = run.kinematics(entr)
                 obs0, ref_entr = obs, (run.output_dir, entr)
@@ -906,23 +903,14 @@ class _Builder:
                 common["legend"] = legend
             src = self._source(run, s)
             if kind == "data":
-                y, e = render.series_values("data", b, quantity)
-                pull = np.full(len(b), np.nan)
-                okp = b[:, 6] > 0
-                pull[okp] = (b[okp, 5] - b[okp, 3]) / b[okp, 6]
+                y, e = render.series_values("data", b, quantity, obs)
                 cd = np.column_stack([kin.from_ecm("Ex", b[:, 0]), b[:, 0], kin.from_ecm("Elab", b[:, 0]), b[:, 2],
-                                      e * yf, pull])
+                                      e * yf, render.pulls(b)])
                 t = self._data_trace(s, color, x, y * yf, e * yf, common, cd, src, unit)
                 staged.append((3 if s["zorder"] is None else s["zorder"], [t]))
                 if "yr" in ax:
                     res_any = True
-                    fit = b[:, 3]
-                    ok = b[:, 6] > 0
-                    if p["residual"]["kind"] == "ratio":
-                        ok = ok & (fit != 0)
-                        ry, re_ = b[ok, 5] / fit[ok], b[ok, 6] / fit[ok]
-                    else:
-                        ry, re_ = (b[ok, 5] - fit[ok]) / b[ok, 6], None
+                    ok, ry, re_ = render.residuals(b, p["residual"]["kind"])
                     rs = dict(s, ms=max(1.0, s["ms"] * 0.8), capsize=0)
                     rt = self._data_trace(rs, color, x[ok], ry, re_, dict(common, xaxis=ax["xr"], yaxis=ax["yr"],
                                                                          showlegend=False), cd[ok], src, "",
@@ -930,7 +918,7 @@ class _Builder:
                     staged.append((3 if s["zorder"] is None else s["zorder"], [rt]))
             elif kind in ("fit", "extrap"):
                 order = np.argsort(x)
-                y = render.series_values(kind, b, quantity)[0][order] * yf
+                y = render.series_values(kind, b, quantity, obs)[0][order] * yf
                 line = dict(color=_rgba(color), width=self.pt(s["lw"]))
                 if DASH.get(s["ls"]):
                     line["dash"] = DASH[s["ls"]]
@@ -941,7 +929,7 @@ class _Builder:
                 staged.append((4 if s["zorder"] is None else s["zorder"], [t]))
             else:  # band
                 order = np.argsort(x)
-                y, dy = render.series_values("band", b, quantity)
+                y, dy = render.series_values("band", b, quantity, obs)
                 y, dy = y[order] * yf, dy[order] * yf
                 xo = _vals(x[order])
                 lower = dict(type="scatter", mode="lines", x=xo, y=_vals(y - dy), line=dict(width=0, color=_rgba(color)),
@@ -1221,7 +1209,8 @@ class _Builder:
             or next(iter(self.lay.get("runs") or {}), None)
         run = self.get_run(run_id) if run_id else None
         if run is None:
-            return fail(f"panel ({r},{c}): the {render.VIEWS[view]} view needs a run; choose one under Channel")
+            return fail(f"panel ({r},{c}): {self.get_run.missing(run_id)}" if run_id else
+                        f"panel ({r},{c}): the {render.VIEWS[view]} view needs a run; choose one under Channel")
         entr, ext = C.get("entrance"), C.get("exit")
         if entr is None or ext is None:
             choices = channel_choices(run)
@@ -1846,6 +1835,7 @@ def build_plotly(layout, get_run, quantity_override=None, scale=1.0):
     """(figure dict for plotly.js, meta). meta: warnings, and per panel its axes, domain and energy frames
     (the page uses them to select panels, keep a zoom and re-label the top axis after a zoom)."""
     lay = render.normalize(layout)
+    get_run = render.readable(get_run, lay["runs"])
     _own_text(lay["figure"])
     # _Style holds RENDER_LOCK (the Run objects cache files lazily: one reader at a time) and the thesis rc
     # settings, on which matplotlib's autoscale margins depend

@@ -41,27 +41,35 @@ def cached(kind, path, loader):
 
 # ---------------------------------------------------------------- numeric blocks
 def _read_blocks(path):
-    blocks, cur = [], []
     with open(path, encoding="utf-8", errors="replace") as f:
-        for ln in f:
-            s = ln.strip()
-            if not s:
-                if cur:
-                    blocks.append(cur); cur = []
-                continue
-            cur.append([float(x) for x in s.split()])
-    if cur:
-        blocks.append(cur)
+        text = f.read()
+    # AZURE2 ends every line, and every block with an empty line. A file that ends otherwise was read while AZURE2 writes it, or the
+    # fit was stopped, or the disk was full: the start of a line can look like a complete number, so it is left out.
+    whole = not text.strip() or "\n" in text[len(text.rstrip(" \r\n")):].replace("\n", "", 1)
+    if not text.endswith("\n"):
+        text = text[:text.rfind("\n") + 1]
+    blocks, cur = [], []
+    for ln in [*text.split("\n"), ""]:
+        s = ln.split()
+        if s:
+            cur.append([_number(x) for x in s])
+        elif cur:
+            blocks.append(cur); cur = []
     out = []
     for b in blocks:
         width = min(len(r) for r in b)
         out.append(np.array([r[:width] for r in b], dtype=float))
-    return out
+    return out, not whole
 
 
 def read_blocks(path):
-    """List of 2-D arrays, one per blank-line-separated block."""
-    return cached("blocks", path, _read_blocks)
+    """List of 2-D arrays, one per blank-line-separated block, without a last line that is not complete."""
+    return cached("blocks", path, _read_blocks)[0]
+
+
+def unfinished(path):
+    """Whether the file ends before AZURE2 was through with it: the last block can lack points, and blocks after it can be missing."""
+    return cached("blocks", path, _read_blocks)[1]
 
 
 def segment_output_key(seg):

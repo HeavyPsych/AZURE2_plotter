@@ -97,7 +97,7 @@ def made_up(tmp_path):
             fit = 0.05 + 0.2 / (1 + ((e - 0.42) / 0.05) ** 2)
             out.append(" ".join(f"{x:.6e}" for x in (e, e + SEP, th, fit, e * fit, 1.1 * fit, 0.1 * fit, 1.1 * e * fit, 0.1 * e * fit)))
         out.append("")
-    (d / "AZUREOut_aa=1_R=1.out").write_text("\n".join(out), encoding="utf-8")
+    (d / "AZUREOut_aa=1_R=1.out").write_text("\n".join(out) + "\n", encoding="utf-8")          # AZURE2 ends each block with an empty line
     par = []
     for J, pi, E in levels:
         par.append(f"J = {J}{'+' if pi > 0 else '-'}  E_level = {E:.4f} MeV  ITERATIONS =     0")

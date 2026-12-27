@@ -140,7 +140,13 @@ class Run:
             segs = [s for s in deck.active_data_segments() if outputs.segment_output_key(s) == key]
         found = outputs.read_blocks(fname)
         at, state = blocks.match(deck, segs, found, test)
-        problem, name = None, os.path.basename(fname)
+        problem, name, cut = None, os.path.basename(fname), None
+        if outputs.unfinished(fname):
+            cut = f"{name} ends in the middle: AZURE2 is still writing it, or was stopped. The last data set in it can lack points"
+            if len(found) <= len(segs) and all(blocks.fits(deck, s, b, test) for s, b in zip(segs, found)):
+                state, at = "ok", [j if j < len(found) else None for j in range(len(segs))]        # in deck order: only the last can be missing
+                lost = [self._segment_name(s, test) for s in segs[len(found):]]
+                cut += f"; missing: {_some(lost)}" if lost else ""
         if state == "kept":
             odd = [self._segment_name(s, test) for s, b in zip(segs, found) if not blocks.fits(deck, s, b, test)]
             problem = (f"{name}: the angle or the energies written for {_some(odd)} are not those of the deck "
@@ -152,6 +158,7 @@ class Run:
                        if len(found) != len(segs) else f"{name} was written with other {what}segments switched on")
             problem += " (deck changed since the run?). The blocks were matched by angle and energy"
             problem += f"; not found for certain, so not shown: {_some(lost)}" if lost else ""
+        problem = "; ".join(p for p in (cut, problem) if p) or None
         value = ({s.index: None if j is None else found[j] for s, j in zip(segs, at)}, problem)
         self._maps[fname] = (stamp, value)
         return value
@@ -399,8 +406,10 @@ def _some(names, most=6):
 
 
 def chi2_of_block(b):
+    """The chi-square of a data set, summed as AZURE2 does: only an error of exactly 0 leaves a point out. Files of A_y can give
+    the error the sign of the value."""
     fit, data, err = b[:, 3], b[:, 5], b[:, 6]
-    ok = err > 0
+    ok = err != 0
     return float(np.sum(((fit[ok] - data[ok]) / err[ok]) ** 2))
 
 

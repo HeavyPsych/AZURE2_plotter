@@ -137,6 +137,31 @@ def normalize(layout):
     return lay
 
 
+# ------------------------------------------------------------------ the runs of a figure
+def readable(get_run, runs=None):
+    """get_run (run id -> Run or None) that gives None for a run whose deck or output cannot be read, so that it costs only its own
+    panels. Its missing(run id) says what to tell the user. runs: the layout's, for their names."""
+    if hasattr(get_run, "missing"):
+        return get_run
+    seen, why = {}, {}
+
+    def get(run_id):
+        if run_id not in seen:
+            seen[run_id] = None
+            try:
+                run = get_run(run_id)
+                if run is not None:
+                    run.segments()
+                seen[run_id] = run
+            except (OSError, ValueError, LookupError, TypeError) as e:
+                why[run_id] = str(e)
+        return seen[run_id]
+
+    name = lambda run_id: ((runs or {}).get(run_id) or {}).get("label") or f"'{run_id}'"
+    get.missing = lambda run_id: f"run {name(run_id)} cannot be read: {why[run_id]}" if run_id in why else f"run {name(run_id)} is not loaded"
+    return get
+
+
 # ------------------------------------------------------------------ series resolution
 def resolve_segment(run, series, segs=None):
     """Global active order of the series' segment; prefers the stable segment_key. segs: run.segments()[0], if known"""
@@ -330,19 +355,41 @@ def _series_arrays(run, series, warnings):
     return None
 
 
-def series_values(kind, b, quantity):
+NO_S_FACTOR = ("phase", "ay")          # observables that are plotted as they are
+
+
+def series_values(kind, b, quantity, obs=None):
     """(y, dy) columns of a series block, in AZURE2's units (b or MeV b), in file order. dy is the data
     error for data, the half-width for a band, None for a fit or extrapolation line.
     .out: E_cm E_x theta sigma_fit S_fit sigma_data err S_data S_err; .extrap: E_cm E_x theta sigma S;
-    band: E_cm E_x theta sigma dsigma S dS."""
-    xs = quantity == "xs"
+    band: E_cm E_x theta sigma dsigma S dS. obs: what the columns hold (observable()). AZURE2 multiplies every value to fill its S
+    columns, also a phase shift, which has no S-factor: of NO_S_FACTOR the other columns are the ones to plot, whatever the panel shows."""
+    xs = quantity == "xs" or obs in NO_S_FACTOR
     if kind == "data":
-        return (b[:, 5], b[:, 6]) if xs else (b[:, 7], b[:, 8])
+        return (b[:, 5], np.abs(b[:, 6])) if xs else (b[:, 7], np.abs(b[:, 8]))       # an error can carry the sign of the value
     if kind in ("fit", "extrap"):
         return (b[:, 3] if xs else b[:, 4]), None
     if kind == "band":
         return (b[:, 3], b[:, 4]) if xs else (b[:, 5], b[:, 6])
     raise ValueError(f"unknown series kind {kind}")
+
+
+def residuals(b, kind):
+    """(which points have one, value, error or None) of a residual strip: "pull" is (data - fit) / error, "ratio" data / fit."""
+    fit, data, err = b[:, 3], b[:, 5], np.abs(b[:, 6])
+    if kind == "ratio":
+        ok = (err > 0) & (fit != 0)
+        return ok, data[ok] / fit[ok], err[ok] / np.abs(fit[ok])
+    ok = err > 0
+    return ok, (data[ok] - fit[ok]) / err[ok], None
+
+
+def pulls(b):
+    """(data - fit) / error of every point, nan without an error"""
+    out = np.full(len(b), np.nan)
+    ok, pull, _ = residuals(b, "pull")
+    out[ok] = pull
+    return out
 
 
 def _unit(panel):
@@ -683,6 +730,7 @@ def share_log(F, panels):
 def build_figure(layout, get_run, quantity_override=None):
     """Returns (fig, meta). Must be called under RENDER_LOCK inside the style context."""
     lay = normalize(layout)
+    get_run = readable(get_run, lay["runs"])
     F = lay["figure"]
     warnings, meta_axes, legend_items = with_extraps(lay, get_run) + fits_only(lay), [], []
     one_per_source(lay, get_run)
@@ -774,13 +822,14 @@ def build_figure(layout, get_run, quantity_override=None):
         for si, s in enumerate(p["series"]):
             run = get_run(s["run"])
             if run is None:
-                warnings.append(f"panel ({r},{c}): run '{s['run']}' is not loaded")
+                if (said := f"panel ({r},{c}): {get_run.missing(s['run'])}") not in warnings:
+                    warnings.append(said)
                 continue
             got = _series_arrays(run, s, warnings)
             if got is None:
                 continue
             entr, obs, b, kind = got
-            yf = 1.0 if obs in ("phase", "ay") else yf_panel   # dimensionless columns are not rescaled
+            yf = 1.0 if obs in NO_S_FACTOR else yf_panel   # dimensionless columns are not rescaled
             if kin is None:
                 kin = run.kinematics(entr)
                 isdiff0, ref_entr = obs, (run.output_dir, entr)
@@ -795,7 +844,7 @@ def build_figure(layout, get_run, quantity_override=None):
             x = kin.from_ecm(p["x_bottom"], b[:, 0])
             label = _tex(s["label"], warnings, f"panel ({r},{c}) legend label") if s["label"] not in (None, "") else None
             if kind == "data":
-                y, e = series_values("data", b, quantity)
+                y, e = series_values("data", b, quantity, obs)
                 z = 3 if s["zorder"] is None else s["zorder"]
                 cont = ax.errorbar(x, y * yf, yerr=(e * yf) if s["errorbars"] else None, fmt=s["marker"],
                                    linestyle="none", color=color, mfc=s["mfc"] or color, mec=s["mec"] or color,
@@ -805,26 +854,20 @@ def build_figure(layout, get_run, quantity_override=None):
                 h = cont[0]
                 if axr is not None:
                     res_any = True
-                    fit = b[:, 3]
-                    ok = b[:, 6] > 0
-                    if p["residual"]["kind"] == "ratio":
-                        ok = ok & (fit != 0)
-                        ry, re_ = b[ok, 5] / fit[ok], b[ok, 6] / fit[ok]
-                    else:
-                        ry, re_ = (b[ok, 5] - fit[ok]) / b[ok, 6], None
+                    ok, ry, re_ = residuals(b, p["residual"]["kind"])
                     axr.errorbar(x[ok], ry, yerr=re_ if s["errorbars"] else None, fmt=s["marker"],
                                  linestyle="none", color=color, mfc=s["mfc"] or color, mec=s["mec"] or color,
                                  mew=s["mew"], ms=max(1.0, s["ms"] * 0.8), alpha=s["alpha"],
                                  capsize=0, elinewidth=s["elinewidth"], ecolor=s["ecolor"] or color, zorder=z)
             elif kind in ("fit", "extrap"):
                 order = np.argsort(x)
-                y = series_values(kind, b, quantity)[0][order]
+                y = series_values(kind, b, quantity, obs)[0][order]
                 z = 4 if s["zorder"] is None else s["zorder"]
                 (h,) = ax.plot(x[order], y * yf, linestyle=s["ls"], linewidth=s["lw"], color=color,
                                alpha=s["alpha"], zorder=z)
             else:  # band
                 order = np.argsort(x)
-                y, dy = series_values("band", b, quantity)
+                y, dy = series_values("band", b, quantity, obs)
                 y, dy = y[order] * yf, dy[order] * yf
                 z = 2 if s["zorder"] is None else s["zorder"]
                 h = ax.fill_between(x[order], y - dy, y + dy, color=color, alpha=s["band_alpha"], lw=0, zorder=z)
