@@ -8,8 +8,8 @@ export default function GridSuggestions({ list, n, onPick, verb = "Use" }) {
         const w = g.width_in * k, h = g.height_in * k, cw = w / g.cols, ch = h / g.rows;
         const pad = Math.min(1.2, cw * 0.15, ch * 0.15);
         return (
-          <button key={`${g.rows}x${g.cols}`} className="gridsug" onClick={() => onPick(g)}
-            title={`${verb} ${g.rows} rows × ${g.cols} columns, ${g.width_in} × ${g.height_in} in. Scaled to fit, the axis ${g.numbers}`}>
+          <button key={g.use} className="gridsug" onClick={() => onPick(g)}
+            title={`${verb} ${g.rows} rows × ${g.cols} columns for ${g.use}, ${g.width_in} × ${g.height_in} in. Put there at this size, the axes have ${g.numbers} and their titles ${g.text.label_size} pt`}>
             <svg width={W} height={H} viewBox={`${(w - W) / 2} ${(h - H) / 2} ${W} ${H}`} aria-hidden="true">
               {Array.from({ length: g.rows * g.cols }, (_, i) => (
                 <rect key={i} className={i < n ? "full" : "none"} x={(i % g.cols) * cw + pad} y={Math.floor(i / g.cols) * ch + pad}

@@ -339,3 +339,9 @@ def test_the_fit_in_a_posterior():
     assert info["warnings"] == [f"Not drawn, because it is far from the posterior: the fit's value of {item().params[2].label}."]
     _, fig, _ = post((0,), {"unit": "keV"}, fit={0: (5.1e4, 1e3)})
     assert not [ln for ln in fig.axes[0].lines if ln.get_label() == "normal fit"]
+
+
+def test_the_letters_are_as_large_as_those_of_the_spectrum():
+    """The two tabs open with the same sizes for the numbers and for the titles of the axes."""
+    from azplot import scheme
+    assert {k: chain_fig.DEFAULT[k] for k in ("tick_size", "label_size")} == {k: scheme.DEFAULT[k] for k in ("tick_size", "label_size")}

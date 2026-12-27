@@ -1,0 +1,60 @@
+// What the About tab states and what must stay true (tests/test_page_logic.py): the links are those of the README and the documents, the
+// citation is that of the README.
+const REPO = "https://github.com/DrivenByBluesDemons/AZURE2_plotter";
+
+export const LINKS = {
+  azure2: "https://azure.nd.edu",
+  azure2_docs: "https://azure2dev.github.io/AZURE2/",
+  azure2_code: "https://github.com/AZURE2DEV/AZURE2",
+  paper: "https://doi.org/10.1103/PhysRevC.81.045805",
+  code: REPO,
+  report: `${REPO}/issues`,
+  propose: `${REPO}/blob/main/docs/development.md#propose-a-change`,
+};
+
+export const BIBTEX = String.raw`@article{Azuma2010,
+  author = {Azuma, R. E. and Uberseder, E. and Simpson, E. C. and Brune, C. R. and Costantini, H. and {de Boer}, R. J. and G{\"o}rres, J. and Heil, M. and LeBlanc, P. J. and Ugalde, C. and Wiescher, M.},
+  title = {{AZURE}: An {$R$}-matrix code for nuclear astrophysics},
+  journal = {Phys. Rev. C},
+  volume = {81},
+  pages = {045805},
+  year = {2010},
+  doi = {10.1103/PhysRevC.81.045805}
+}
+`;
+
+// The same work without the app and with it
+export const CHANGES = [
+  ["Edit the code to change a small thing, and run it again", "Change it on the page and see it in the figure"],
+  ["Write code to compare the fits of several runs", "Tick the runs, and the whole grid shows their fits"],
+  ["Widths in a text file", "Their sum and Wigner factors, with values above 1 marked"],
+  ["LaTeX tables made separately", "A finished table to paste into your document"],
+  ["MCMC samples in one very large file", "Whether the chain has converged, what it says about the widths, and how it compares with the fit"],
+];
+
+// From the measurement to the paper: files, and the two programs that work on them
+export const PATH = [
+  { what: "file", name: "Your deck and data" },
+  { what: "program", name: "AZURE2", does: "calculates and fits" },
+  { what: "file", name: "Its output files" },
+  { what: "program", name: "AZURE2 Plotter", does: "only reads them", here: true },
+  { what: "file", name: "Figures, tables, level schemes" },
+];
+
+// An example with made-up numbers: lines of AZURE2's parameters.out and, on the same row, what the app adds to them. The row that AZURE2 leaves
+// empty after a level holds its sums. tests/test_page_logic.py lets the app read these lines and compares.
+export const EXAMPLE = [
+  { line: "J = 1.5-  E_level =  11.7400 MeV  ITERATIONS =     0" },
+  { line: "  R =  1  l =   1  s =  0.5  G  =   212.483915 keV        g_int =     0.234216 MeV^(1/2)   g_ext =  (0.000000,0.000000) MeV^(1/2)", factor: "0.0140" },
+  { line: "  R =  2  l =   0  s =  1.5  G  =    96.402718 keV        g_int =     0.259256 MeV^(1/2)   g_ext =  (0.000000,0.000000) MeV^(1/2)", factor: "0.108" },
+  { line: "  R =  2  l =   2  s =  1.5  G  =    31.176350 keV        g_int =     0.277512 MeV^(1/2)   g_ext =  (0.000000,0.000000) MeV^(1/2)", factor: "0.139" },
+  { line: "", total: "340.1 keV", factor: "0.261" },
+  { line: "J = 2.5+  E_level =  12.1300 MeV  ITERATIONS =     0" },
+  { line: "  R =  1  l =   2  s =  0.5  G  =  1839.650214 keV        g_int =     1.393194 MeV^(1/2)   g_ext =  (0.000000,0.000000) MeV^(1/2)", factor: "0.192" },
+  { line: "  R =  2  l =   1  s =  1.5  G  =   402.718836 keV        g_int =     0.878380 MeV^(1/2)   g_ext =  (0.000000,0.000000) MeV^(1/2)", factor: "0.409" },
+  { line: "  R =  2  l =   3  s =  1.5  G  =   171.392107 keV        g_int =     1.519691 MeV^(1/2)   g_ext =  (0.000000,0.000000) MeV^(1/2)", factor: "1.33", above: true },
+  { line: "", total: "2413.8 keV", factor: "1.93", above: true },
+];
+
+// A line of the file in three parts, so that a narrow window can leave out the last ones
+export const parts = (line) => line.split(/(?<! )(?= {3,}g_(?:int|ext) )/);

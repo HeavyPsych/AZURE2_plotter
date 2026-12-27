@@ -22,6 +22,15 @@ export function cameraAt(cam, { around, height, distance }) {
   return { ...cam, eye: { x: c.x + d * Math.cos(h) * Math.sin(a), y: c.y - d * Math.cos(h) * Math.cos(a), z: c.z + d * Math.sin(h) } };
 }
 
+// As it is kept in a layout
+export const roundCamera = (cam) => Object.fromEntries(["eye", "center", "up"].map((k) => [k, Object.fromEntries(Object.entries(cam[k]).map(([x, n]) => [x, Math.round(n * 1e4) / 1e4]))]));
+
+// The size of the plot in its panel, in percent. 100: as far away as the "default" camera (CAMERAS in azplot/plotly_fig.py),
+// for which the server makes the 3D box fill the panel.
+const USUAL_DISTANCE = 2.7575;
+export const sizeOf = (cam) => Math.round((100 * USUAL_DISTANCE) / Math.hypot(...["x", "y", "z"].map((k) => cam.eye[k] - cam.center[k])));
+export const cameraAtSize = (cam, size) => cameraAt(cam, { ...anglesOf(cam), distance: (100 * USUAL_DISTANCE) / Math.max(15, Math.min(400, size)) });
+
 // views: [{ row, col, camera, turned }] of the 3D panels on screen. Set by the preview while it is shown: `turn` (show
 // this camera), `read` (look at the screen now) and `ready` (wait until the screen shows the layout as it is now).
 export function createView3d() {

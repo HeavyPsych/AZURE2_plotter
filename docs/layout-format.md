@@ -26,6 +26,7 @@ share does not contain your user name. A file you download from the page has the
     "legend": {"mode": "panel|figure|none", "loc": "lower center", "ncol": 1, "fontsize": 14, "frameon": true},
     "plotly": {"hovermode": "closest|x unified", "spikes": true, "rangeslider": false,   // Plotly view only
                "background": "white|transparent",
+               "text": {"font_size": null, "tick_size": null, "label_size": null, "legend_size": null},   // null: as in matplotlib
                // axes: pt; null: the font sizes above and the usual distances. tick_gap: plot to numbers, title_gap: numbers to title
                "axes2d": {"tick_size": null, "title_size": null, "tick_gap": null, "title_gap": null},
                "axes3d": {"tick_size": null, "title_size": null, "tick_gap": null, "title_gap": null,
@@ -62,6 +63,9 @@ share does not contain your user name. A file you download from the page has the
                 "between": "smooth|linear",                   // surface and heat map between the angles
                 "curves": true, "grid": true,                 // on the surface: the curves of the angles, grid lines
                 "grid_color": "#ffffff",
+                "note": true,                                 // the line "between the angles: ..." on the figure
+                "spin": {"on": false, "seconds": 30, "direction": "left|right",   // turns by itself (page and HTML export)
+                         "mode": "turn|swing", "swing": 30},  // swing: degrees to each side
                 "hidden": []},                                // data sets switched off, as segment_key entries
     "series": [{
       "run": "<id>", "kind": "data|fit|extrap|band",
@@ -85,4 +89,8 @@ channel and angle more than once (`twins`): the energy range then tells them apa
 layouts, and `occurrence` counts instead.
 If it matches no active segment, the series is not drawn and the preview warns, naming the file and angle;
 `segment` is used only when there is no `segment_key`.
+In a legend, `data` series with the label that the app gave them are merged when authors, year and look are the same (`render.one_per_source`).
+The file keeps their labels.
+The fits of several runs are plain series, one `fit` per run. A `data` series with `"mfc": "none"` beside the points of another run holds the
+points that its own run was fitted to.
 `ylim` is in the panel's quantity and unit: exporting "both" draws the other quantity with automatic y limits.

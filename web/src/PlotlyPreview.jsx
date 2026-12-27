@@ -3,7 +3,10 @@
 // panel on click and can keep a zoom as the panel's limits, and a 3D view turned with the mouse as its camera.
 import { useEffect, useRef, useState } from "react";
 import { postJSON } from "./api.js";
+import { turningPanels, withoutSpin } from "./layout.js";
 import { CONFIG, axisKey, axisRange, loadPlotly, topTicks, uprightTitles } from "./plotlyLib.js";
+import { spinScenes } from "./spin.js";
+import { roundCamera } from "./view3d.js";
 import { Btn } from "./ui.jsx";
 
 let SEQ = 0;
@@ -24,14 +27,13 @@ const shownCam = (g, sid) => {
   c = c || fl?.camera;
   return c ? fullCam({ eye: c.eye, center: c.center, up: c.up }) : null;
 };
-// 1e-4: finer than a kept camera is stored (4 decimals, round4) is not a turn; a turn by the mouse is far larger
+// 1e-4: finer than a kept camera is stored (4 decimals, roundCamera) is not a turn; a turn by the mouse is far larger
 const camDiffers = (a, b) => !!a && !!b && ["eye", "center", "up"].some((k) => "xyz".split("").some((x) => Math.abs(a[k][x] - b[k][x]) > 1e-4));
 // A panel's content without its cell, to follow a panel that moved (a swap) from one figure to the next
 const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(",")}]`
   : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(",")}}`
     : JSON.stringify(v ?? null));
 const panelSigs = (lay) => Object.fromEntries((lay?.panels || []).map(({ row, col, ...rest }) => [`${row},${col}`, stable(rest)]));
-const round4 = (c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, Object.fromEntries(Object.entries(v).map(([x, n]) => [x, Math.round(n * 1e4) / 1e4]))]));
 
 export default function PlotlyPreview({ layout, quantityOverride, selected, onSelect, onKeepZoom, onKeepCamera, fit, active = true, version, switcher, view3d }) {
   const box = useRef(null);
@@ -70,7 +72,7 @@ export default function PlotlyPreview({ layout, quantityOverride, selected, onSe
   const natural = (layout.figure?.width_in || 7.5) * 96;
   // the canvas has 8 px padding on each side; steps of 2% so a small resize does not rebuild the figure
   const scale = fit && width ? Math.max(0.2, Math.min(4, Math.floor(((width - 20) / natural) * 50) / 50)) : 1;
-  const body = JSON.stringify({ layout, quantity_override: quantityOverride || null, scale });
+  const body = JSON.stringify({ layout: withoutSpin(layout), quantity_override: quantityOverride || null, scale });
 
   const shown = useRef(null);
   const wanted = useRef(body);                  // the figure of the layout as it is now
@@ -110,7 +112,7 @@ export default function PlotlyPreview({ layout, quantityOverride, selected, onSe
   // the 3D views on screen, for the Export box (view3d.js); asked for by it, a view is turned like by the mouse
   const tellViews = () => view3d?.set((metaRef.current?.panels || []).filter((p) => p.scene).map((p) => {
     const camera = shownCam(gd.current, p.scene);
-    return camera && { row: p.row, col: p.col, camera: round4(camera), turned: camDiffers(camera, figCams.current[p.scene]) };
+    return camera && { row: p.row, col: p.col, camera: roundCamera(camera), turned: camDiffers(camera, figCams.current[p.scene]) };
   }).filter(Boolean));
   const readTurn = () => {
     if (!gd.current) return;
@@ -140,6 +142,28 @@ export default function PlotlyPreview({ layout, quantityOverride, selected, onSe
     };
     return () => { clearTimeout(still.current); view3d.turn = null; view3d.read = null; view3d.ready = null; view3d.set([]); };
   }, [view3d]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 3D panels that turn by themselves (Channel: Turn by itself). Only on the screen: the figure on the server knows nothing of it.
+  const turning = turningPanels(layout, res?.meta?.panels);
+  const turns = active && !!lib && turning.length > 0;
+  const spins = useRef([]);
+  spins.current = turning;
+  const [paused, setPaused] = useState(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || false);
+  const waits = useRef(paused);
+  waits.current = paused;
+  const wasOn = useRef(null);
+  useEffect(() => {
+    const on = turning.length > 0;
+    if (res && wasOn.current === false && on) setPaused(false);      // just switched on: go, whatever was paused before
+    if (res) wasOn.current = on;
+  }, [res, turning.length]);
+  useEffect(() => {
+    if (!turns || !gd.current) return undefined;
+    const stop = spinScenes(gd.current, () => spins.current, () => waits.current);
+    const say = setInterval(() => { if (!waits.current) tellViews(); }, 250);      // the angles shown in the side panes
+    return () => { stop(); clearInterval(say); readTurn(); };
+  }, [turns]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pause = () => { setPaused(!paused); readTurn(); };
 
   const relabelTop = () => {
     const g = gd.current;
@@ -296,7 +320,7 @@ export default function PlotlyPreview({ layout, quantityOverride, selected, onSe
     const items = [];
     (metaRef.current?.panels || []).filter((p) => p.scene).forEach((p) => {
       const now = shownCam(gd.current, p.scene);
-      if (camDiffers(now, figCams.current[p.scene])) items.push({ row: p.row, col: p.col, camera: round4(now) });
+      if (camDiffers(now, figCams.current[p.scene])) items.push({ row: p.row, col: p.col, camera: roundCamera(now) });
     });
     if (items.length) onKeepCamera(items);
   };
@@ -311,7 +335,8 @@ export default function PlotlyPreview({ layout, quantityOverride, selected, onSe
           {busy || (active && !lib && !error) ? <span className="tag run">{lib ? "building…" : "loading Plotly…"}</span>
             : meta && <span className="dim">{Math.round(meta.width)} × {Math.round(meta.height)} px{meta.scale !== 1 ? ` (shown at ${Math.round(meta.scale * 100)}%)` : ""}</span>}
           {zoomed && <Btn kind="primary" onClick={keep} title="write the zoomed x/y ranges into the panels' limits (undo brings them back)">Keep this zoom</Btn>}
-          {turned && onKeepCamera && <Btn kind="primary" onClick={keepCamera} title="store the turned 3D view in the panel (Channel: Camera), so a reload, a saved layout and the command line use it (exports from this page save what is on screen anyway); undo brings the old one back">Keep this camera</Btn>}
+          {turns && <Btn onClick={pause} title="stop the turning plot where it is, or let it go on. Its speed and direction: Channel, in the panel editor">{paused ? "Turn" : "Pause"}</Btn>}
+          {turned && !(turns && !paused) && onKeepCamera && <Btn kind="primary" onClick={keepCamera} title="store the turned 3D view in the panel (Channel: Camera), so a reload, a saved layout and the command line use it (exports from this page save what is on screen anyway); undo brings the old one back">Keep this camera</Btn>}
           <span className="dim">Hover for values, drag to zoom, double-click to reset. Drag a 3D panel to turn it, wheel to zoom it. Click a legend entry to hide it, or a panel to edit it.</span>
         </div>
       </div>

@@ -14,6 +14,7 @@ import copy
 import html
 import json
 import math
+import os
 import re
 
 import numpy as np
@@ -36,13 +37,15 @@ DASH = {"-": "solid", "--": "dash", ":": "dot", "-.": "dashdot", "solid": "solid
 # Every scene turns as a turntable (_scene), and plotly.js then keeps the up vector at +z, whatever the camera
 # asks: no preset may set another. "top" is a hair off the z axis so the screen's up is +y (E_x across, θ up).
 # "default" looks a little below the middle and from far enough to keep the near corner, its ticks and titles inside.
-CAMERAS = {"default": dict(eye=dict(x=1.8, y=-1.8, z=0.9), center=dict(x=0.0, y=0.0, z=-0.16)),
+CAMERAS = {"default": dict(eye=dict(x=1.8, y=-1.8, z=0.82), center=dict(x=0.0, y=0.0, z=-0.24)),
            "top": dict(eye=dict(x=0.0, y=-0.01, z=3.0)),
            "front": dict(eye=dict(x=0.0, y=-2.4, z=0.15)),
            "side": dict(eye=dict(x=2.4, y=0.0, z=0.15))}
 BOX3D = (1.6, 1.0, 0.85)                   # the 3D box: energy, angle, height
 GAP3D = (13.5, 31.5)                       # 3D: axis to numbers, numbers to title, pt (18 px, and 30 px moved out by 40%)
 GRID3D = 0.8                               # width of the grid lines on a surface, pt
+VIEWS3D = ("surface", "stacked")
+EDGE3D = 8                                 # px between a 3D panel and the edge of the figure, or the next one: its labels are inside
 LEGEND_LOC = {"best": (0.98, 0.98, "right", "top"), "upper right": (0.98, 0.98, "right", "top"),
               "upper left": (0.02, 0.98, "left", "top"), "lower left": (0.02, 0.02, "left", "bottom"),
               "lower right": (0.98, 0.02, "right", "bottom"), "right": (0.98, 0.5, "right", "middle"),
@@ -485,6 +488,7 @@ class _Builder:
         self.s = float(scale or 1.0)
         self.warnings, self.traces, self.frames = [], [], []
         self.warnings += render.with_extraps(lay, get_run, channel_views=True) + render.fits_only(lay)
+        render.one_per_source(lay, get_run)
         self.show_data = bool(self.F.get("show_data", True))
         self.shapes, self.annotations, self.sliders, self.menus = [], [], [], []
         self.layout = {}
@@ -506,7 +510,8 @@ class _Builder:
         three = kind == "axes3d"
         tick, title = num("tick_size", 1, 200), num("title_size", 1, 200)
         gaps = {k: num(k, 0 if three else -50, 300) for k in ("tick_gap", "title_gap")}
-        usual = dict(tick_gap=GAP3D[0], title_gap=GAP3D[1]) if three else dict(tick_gap=0.0, title_gap=4.0)
+        small = min(1.0, (self.F["tick_size"] if tick is None else tick) / 12)          # the usual 3D gaps are for numbers of 12 pt
+        usual = dict(tick_gap=GAP3D[0] * small, title_gap=GAP3D[1] * small) if three else dict(tick_gap=0.0, title_gap=4.0)
         out = dict(tick=self.pt(self.F["tick_size"] if tick is None else tick),
                    title=self.pt(self.F["label_size"]) * (0.8 if three else 1.0) if title is None else self.pt(title),
                    own_tick=tick is not None, own=any(v is not None for v in (tick, title, *gaps.values())),
@@ -562,14 +567,21 @@ class _Builder:
         F = self.F
         rows, cols = self.rows, self.cols
         W, H = F["width_in"] * 96.0 * self.s, F["height_in"] * 96.0 * self.s
-        if cells and all(p.get("view") in ("surface", "stacked") for _, p in cells.values()):
+        # The cells with axis labels outside their rectangle. A 3D panel has its own inside: where only 3D panels meet an
+        # edge of the figure, no room is kept for labels
+        flat = {cell for cell, (_, p) in cells.items() if p.get("view") not in VIEWS3D}
+        if not F["hide_empty"]:
+            flat |= {(r, c) for r in range(rows) for c in range(cols)} - set(cells)
+        if cells and not any(p.get("view") not in VIEWS3D for _, p in cells.values()):
             self.A2 = self._axes("axes2d", {})      # no 2D axis here: its settings must not move the 3D panels
+        only3d = bool(cells) and not flat
+        first, last, bottom = (bool(cells) and not any(cell[k] == at for cell in flat) for k, at in ((1, 0), (1, cols - 1), (0, rows - 1)))
         tick, lab, base = self.A2["tick"], self.A2["title"], self.pt(F["font_size"])
         more, more_tick = self.A2["more"], self.A2["tick_gap"]      # gaps chosen under "Axes", beyond the usual ones
         shared_x = F["sharex"] not in (None, "none", False)
         shared_y = F["sharey"] not in (None, "none", False)
         any_title = any(render.shown_title(p) for _, p in cells.values())
-        any_top = any(p["x_top"] for _, p in cells.values())
+        any_top = any(p["x_top"] for _, p in cells.values() if p.get("view") not in VIEWS3D)
         top_rows_only = F["top_labels"] == "top_row"
         slider_rows = {r for (r, _), (_, p) in cells.items() if p.get("view") == "slider"}
         # a slider panel: its own x tick labels and title, then the slider. Plotly draws the slider at a fixed
@@ -582,8 +594,8 @@ class _Builder:
         # (and a 2D panel to the right of any channel view shows its own y labels)
         own_y = any(p.get("view", "2d") != "2d" for p in (q for _, q in cells.values()))
         # space between panels, in px: tick labels and axis titles that sit between them
-        hgap = (8 if shared_y and not own_y else tick * 3.2 + lab * 1.6 + more) + F["wspace"] * 100 * self.s
-        xlab_gap = 0 if shared_x else tick * 1.6 + lab * 1.6 + more
+        hgap = (EDGE3D if only3d else 8 if shared_y and not own_y else tick * 3.2 + lab * 1.6 + more) + F["wspace"] * 100 * self.s
+        xlab_gap = 0 if shared_x or only3d else tick * 1.6 + lab * 1.6 + more
         vgap = 10 + xlab_gap + F["hspace"] * 100 * self.s
         if any_top and not top_rows_only:
             vgap += tick * 1.6 + lab * 1.6 + more
@@ -603,21 +615,21 @@ class _Builder:
             # bottom row's x tick labels and title (or the common labels), and the figure legend. Plotly would
             # otherwise grow them itself, which shrinks every gap below (domains are fractions of the plot area).
             sup_x, sup_y = (F[k] not in (None, "", False) for k in ("supxlabel", "supylabel"))
-            ml = 10 + (self.sup_dx + sup_line if sup_y else tick * 2.6 + lab * 1.4 + more)
-            mr = 14
+            ml = 10 + (self.sup_dx + sup_line if sup_y else tick * 2.6 + lab * 1.4 + more) if sup_y or not first else EDGE3D
+            mr = EDGE3D if last else 14
             mt = 10 + ((tick * 1.6 + lab * 1.6 + more) if any_top else 0) + (base * 1.2 * 1.6 if any_title else 0)
-            mb = 10 + (self.sup_dy + sup_line if sup_x else tick * 1.6 + lab * 1.6 + more)
+            mb = 10 + (self.sup_dy + sup_line if sup_x else tick * 1.6 + lab * 1.6 + more) if sup_x or not bottom else EDGE3D
             if (rows - 1) in slider_rows:
                 mb += self.slider_block
                 self.sup_dy += self.slider_block           # the common x label goes under the slider
         # the figure legend sits this far outside the plot area (px), clear of the labels there
-        self.leg_below = tick * 1.6 + lab * 1.8 + 6 + more
+        self.leg_below = 6 if bottom else tick * 1.6 + lab * 1.8 + 6 + more
         if (rows - 1) in slider_rows:
             self.leg_below = max(self.leg_below, self.slider_block + 4)
         if F["supxlabel"] not in (None, "", False):
             self.leg_below = max(self.leg_below, self.sup_dy + sup_line + 4)
         self.leg_above = tick * 1.6 + lab * 1.8 + 6 + more if any_top else 10
-        self.leg_side = tick * 3.4 + lab * 1.8 + more
+        self.leg_side = 6 if first else tick * 3.4 + lab * 1.8 + more
         if self.legend_px and F["legend"]["mode"] == "figure" and F["layout"] != "manual":
             lw, lh = self.legend_px
             side = self._legend_side()
@@ -1261,13 +1273,31 @@ class _Builder:
         self.meta_panels.append(dict(panel=i, row=r, col=c, view=view, domain=list(dom), run=run_id,
                                      entrance=int(entr), exit=int(ext), pair=pair, n_angles=len(groups),
                                      x_bottom=p["x_bottom"], x=ctx.get("x"), y=ctx.get("y"), top=None,
-                                     scene=ctx.get("scene")))
+                                     scene=ctx.get("scene"), spin=self._spin(C, r, c) if ctx.get("scene") else None))
 
     @staticmethod
     def _hidden(run, C):
         """Orders of the data sets switched off in a channel view (channel.hidden: segment keys)"""
         got = (render.resolve_segment(run, {"segment_key": k}) for k in C.get("hidden") or [] if isinstance(k, dict))
         return {o for o in got if o is not None}
+
+    def _spin(self, C, r, c):
+        """How a 3D panel turns by itself (web/src/spin.js), or None. An unusable setting is the usual one."""
+        S, usual = C.get("spin"), render.DEFAULT_PANEL["channel"]["spin"]
+        if not isinstance(S, dict) or S.get("on") is not True:
+            return None
+        def ok(k, v):
+            if isinstance(usual[k], str):
+                return v in {"direction": ("left", "right"), "mode": ("turn", "swing")}[k]
+            return isinstance(v, (int, float)) and not isinstance(v, bool) and 1 <= v <= {"seconds": 3600, "swing": 180}[k]
+        out = {}
+        for k in ("seconds", "direction", "mode", "swing"):
+            v = S.get(k, usual[k])
+            if not ok(k, v):
+                self.warnings.append(f"panel ({r},{c}): turning, {k} {v!r} cannot be used; {usual[k]} instead")
+                v = usual[k]
+            out[k] = v
+        return out
 
     def _data_on(self, C):
         """data points in a channel view: the panel's Channel "show" and the figure's Show data points"""
@@ -1314,16 +1344,34 @@ class _Builder:
                 f"%{{z:.4g}} {unit}<extra></extra>")
 
     def _box_scale(self, w, h):
-        """How much smaller than usual the 3D box is drawn, so that it, its numbers and its axis titles stay inside a
-        scene of w x h px. Plotly sizes the box by the scene's height only: a narrow scene cuts it at the sides.
-        At full size the box is up to 1.02 h wide ("front") and reaches 0.36 h below the middle ("side").
-        1.12 h: from the front the theta title is wholly at the right of the box, so it needs more.
-        The size does not depend on the camera: a view turned by hand is exported as it is on screen."""
+        """How much larger than usual the 3D box is drawn, so that it fills a scene of w x h px and stays inside, its numbers
+        and axis titles too, whatever side it is seen from. Plotly sizes the box by the scene's height only.
+        Its 8 corners are put on the screen as plotly.js does (45 degrees of view over the height, the box centred on 0),
+        from the usual height and distance: the size does not depend on the camera, so a view that is turned, or turns by
+        itself, keeps it, and a view zoomed by hand is exported as it is on screen."""
         A = self.A3
-        room = 1.2 * A["tick"] + 2.8 * A["title"] + A["more"]
-        x, y, z = (a * b for a, b in zip(BOX3D, A["length"]))         # a longer axis makes the others shorter
-        flat = math.hypot(x, y) / math.hypot(*BOX3D[:2])
-        return min((w - 2 * room) / (1.12 * h * flat), (0.5 * h - room) / (0.36 * h * max(flat, z / BOX3D[2])))
+        gaps = A["tick_gap"] + A["title_gap"]           # the axis titles stand this far out, the numbers less (seen in Chrome and Firefox)
+        side = max(gaps + 1.8 * A["title"], A["tick_gap"] + 2.6 * A["tick"])
+        below = max(0.7 * gaps + 0.9 * A["title"], 0.7 * A["tick_gap"] + 2.1 * A["tick"])
+        half = np.array([a * b / 2 for a, b in zip(BOX3D, A["length"])])       # a longer axis makes the others shorter
+        eye, look = (np.array([CAMERAS["default"][k][a] for a in "xyz"]) for k in ("eye", "center"))
+        dist, sin = np.linalg.norm(eye - look), (eye - look)[2] / np.linalg.norm(eye - look)
+        cos, turn = math.sqrt(1 - sin ** 2), np.radians(np.arange(0, 360, 5))
+        ahead = np.array([-cos * np.sin(turn), cos * np.cos(turn), np.full(len(turn), -sin)])
+        right = np.array([np.cos(turn), np.sin(turn), np.zeros(len(turn))])
+        up = np.cross(right, ahead, axis=0)
+        signs = np.array(list(np.ndindex(2, 2, 2))) * 2 - 1
+
+        def inside(k):
+            v = signs * half * k - look
+            px = h / 2 / math.tan(math.pi / 8) / (v @ ahead + dist)
+            x, y = v @ right * px, v @ up * px
+            return np.abs(x).max() + side <= w / 2 and below - y.min() <= h / 2 and y.max() + EDGE3D <= h / 2
+        lo, hi = 0.0, 0.9 * dist / np.linalg.norm(half)         # never with the eye inside the box
+        for _ in range(20):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if inside(mid) else (lo, mid)
+        return lo
 
     def _scene(self, view, ctx):
         p, C, dom, groups, yf, unit = ctx["p"], ctx["C"], ctx["dom"], ctx["groups"], ctx["yf"], ctx["unit"]
@@ -1336,29 +1384,35 @@ class _Builder:
         sid = "scene" if self.nscene == 1 else f"scene{self.nscene}"
         ctx["scene"] = sid
         zlog = bool(C.get("zlog"))
-        font = dict(size=A["tick"])
+        # plotly.js 3.1 applies the size of the numbers of a 3D axis twice (it makes them at size/12, then draws them at that size)
+        font = dict(size=math.sqrt(12 * A["tick"]))
         tfont = dict(size=tsize)
         fits = self._box_scale((x1 - cb_w - x0) * self.pw, (y1 - y0) * self.ph)
-        k = float(np.clip(fits, 0.3, 1.0))
-        if fits < 0.3 and (A["own"] or A["length"] != [1.0, 1.0, 1.0]):
+        k = max(float(fits), 0.3)
+        chars = len(re.sub("<[^>]+>", "", ctx["ylab"] or ""))        # the title of the vertical axis runs along the height of the panel
+        if (fits < 0.3 or 0.45 * tsize * chars > (y1 - y0) * self.ph) and (A["own"] or A["length"] != [1.0, 1.0, 1.0]):
             self.warnings.append(f"panel ({r},{c}): the panel is too small for these sizes and distances of the 3D axes, so some "
                                  "text can be cut (Axes in the Plotly view)")
-        if A["own_tick_gap"] or A["own_title_gap"]:       # plotly.js has no setting for these: read by the page and UPRIGHT_JS
-            self.layout["meta"] = dict(az3d={n: A[g] for n, g in (("tick", "tick_gap"), ("title", "title_gap"))
-                                             if A["own_" + g]})
+        # plotly.js has no setting for the gaps, and GAP3D by itself: others are read by the page and UPRIGHT_JS
+        gaps = {n: A[g] for n, g, usual in (("tick", "tick_gap", GAP3D[0]), ("title", "title_gap", GAP3D[1]))
+                if A["own_" + g] or abs(A[g] - self.pt(usual)) > 1e-9}
+        if gaps:
+            self.layout["meta"] = dict(az3d=gaps)
         ztitle = ctx["ylab"] or ""
         camera = self._camera(C, r, c)
-        if _from_above(camera) and (y1 - y0) * self.ph < 22 * tsize and ztitle:
+        if _from_above(camera) and (y1 - y0) * self.ph < 23 * tsize and ztitle:
             ztitle = ""                         # seen end-on it lies across the panel, and would be cut
             self.warnings.append(f"panel ({r},{c}): seen from above, this panel is too low for the title of the vertical axis")
-        few = {} if k == 1 else dict(nticks=max(3, int(0.38 * k * (y1 - y0) * self.ph / font["size"])))    # a small box: fewer numbers
+        # as many numbers as fit along each axis: the angle axis is the shortest and runs away from the eye
+        long = (y1 - y0) * self.ph / (2 * math.tan(math.pi / 8) * math.dist(*(CAMERAS["default"][e].values() for e in ("eye", "center"))))
+        few = {a: dict(nticks=max(3, int(long * k * d * f / (n * A["tick"])))) for a, d, f, n in zip("xyz", BOX3D, A["length"], (3.0, 2.4, 1.6))}
         self.layout[sid] = dict(
             domain=dict(x=[x0, x1 - cb_w], y=[y0, y1]),
-            xaxis=dict(title=dict(text=ctx["xlab"], font=tfont), tickfont=font, **few,
+            xaxis=dict(title=dict(text=ctx["xlab"], font=tfont), tickfont=font, **few["x"],
                        range=list(ctx["lo_hi"]) if p["xlim"] else None),
-            yaxis=dict(title=dict(text=THETA, font=tfont), tickfont=font, **few),
+            yaxis=dict(title=dict(text=THETA, font=tfont), tickfont=font, **few["y"]),
             # follows its axis when the view is turned; UPRIGHT_JS makes it read upwards
-            zaxis=dict(title=dict(text=ztitle, font=tfont), tickfont=font, **few, type="log" if zlog else "linear",
+            zaxis=dict(title=dict(text=ztitle, font=tfont), tickfont=font, **few["z"], type="log" if zlog else "linear",
                        exponentformat="power"),
             camera=camera,
             # a drag turns the scene (the layout's dragmode "zoom" is for 2D and would otherwise reach the scene);
@@ -1467,7 +1521,8 @@ class _Builder:
             self.traces.append(t)
             data_seen = True
         self._panel_label(r, c, p, dom=(x0, x1 - cb_w, y0, y1))       # not over the colour bar
-        if view == "surface" and len(groups) >= 2:
+        note = view == "surface" and len(groups) >= 2 and C.get("note", True)
+        if note:
             # top left of the cell, broken into as many lines as the scene's width needs (0.55 em per character
             # is a wide average glyph), so it neither leaves the cell nor runs into the colour bar
             room = (x1 - cb_w - x0) * self.pw
@@ -1484,10 +1539,10 @@ class _Builder:
                                      f"surface is {how.rstrip(',')}, not an R-matrix calculation")
                 lines = None
             size = min(size, room / (widest * 0.55))
-        if view == "surface" and len(groups) >= 2 and lines:
+        if note and lines:
             self.annotations.append(dict(text="<br>".join(lines), x=x0, y=y1, xref="paper", yref="paper", xanchor="left",
                                          yanchor="top", align="left", showarrow=False, font=dict(size=size, color="#666666")))
-        self._z_axis(ctx, sid, zlog, few.get("nticks", 7))
+        self._z_axis(ctx, sid, zlog, few["z"]["nticks"])
         ctx["x"] = sid
 
     def _z_axis(self, ctx, sid, zlog, n):
@@ -1777,10 +1832,21 @@ def _marker3d(m):
     return {"o": "circle", "s": "square", "d": "diamond", "D": "diamond", "x": "x", "+": "cross"}.get(m, "circle")
 
 
+def _own_text(F):
+    """The text sizes chosen for the Plotly view, in the place of the figure's (in place). matplotlib keeps those."""
+    T = F["plotly"].get("text")
+    size = lambda k: (T or {}).get(k) if isinstance(T, dict) else None
+    good = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and v >= 1
+    F.update({k: float(size(k)) for k in ("font_size", "tick_size", "label_size") if good(size(k))})
+    if good(size("legend_size")):
+        F["legend"] = dict(F["legend"], fontsize=float(size("legend_size")))
+
+
 def build_plotly(layout, get_run, quantity_override=None, scale=1.0):
     """(figure dict for plotly.js, meta). meta: warnings, and per panel its axes, domain and energy frames
     (the page uses them to select panels, keep a zoom and re-label the top axis after a zoom)."""
     lay = render.normalize(layout)
+    _own_text(lay["figure"])
     # _Style holds RENDER_LOCK (the Run objects cache files lazily: one reader at a time) and the thesis rc
     # settings, on which matplotlib's autoscale margins depend
     with render._Style(layout):
@@ -1851,6 +1917,33 @@ Object.keys(gd._fullLayout).filter(function (k) { return /^scene\\d*$/.test(k); 
 """
 
 
+# The turning of 3D panels in the exported page: spin.js of the app's own page, and a button to stop it. Someone who asked
+# their system for less motion starts with it stopped.
+SPIN_JS = """
+var gd = document.getElementById('{plot_id}'), turning = @SPIN@;
+var still = matchMedia('(prefers-reduced-motion: reduce)').matches, b = document.createElement('button');
+var say = function () { b.textContent = still ? 'Turn' : 'Pause'; };
+b.type = 'button';
+b.style.cssText = 'position:absolute;left:8px;bottom:8px;padding:3px 10px;font:13px system-ui,sans-serif;color:#333;background:#fffc;border:1px solid #999;border-radius:4px;cursor:pointer';
+b.onclick = function () { still = !still; say(); };
+gd.parentNode.style.position = 'relative';
+gd.parentNode.style.width = 'fit-content';
+gd.parentNode.appendChild(b);
+say();
+spinScenes(gd, function () { return turning; }, function () { return still; });
+"""
+SPIN_SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "src", "spin.js")
+
+
+def _spin_script(meta):
+    turning = [[p["scene"], p["spin"]] for p in meta["panels"] if p.get("spin")]
+    if not turning:
+        return []
+    with open(SPIN_SRC, encoding="utf-8") as f:
+        code = f.read().replace("export function", "function")
+    return [code + SPIN_JS.replace("@SPIN@", json.dumps(turning))]
+
+
 def to_html(layout, get_run, quantity_override=None, title="figure"):
     """Self-contained interactive HTML: plotly.js inlined, opens offline in any browser. Same layout, same
     bytes (fixed div id), so the command line and the page write identical files."""
@@ -1858,6 +1951,6 @@ def to_html(layout, get_run, quantity_override=None, title="figure"):
     page = pio.to_html(go.Figure(fig), include_plotlyjs=True, full_html=True, div_id="azplot-figure",
                        config=dict(CONFIG, toImageButtonOptions=dict(format="svg", filename=title)),
                        auto_play=False, validate=False,
-                       post_script=UPRIGHT_JS if any(k.startswith("scene") for k in fig["layout"]) else None)
+                       post_script=[UPRIGHT_JS, *_spin_script(meta)] if any(k.startswith("scene") for k in fig["layout"]) else None)
     page = page.replace("<head>", f"<head><title>{html.escape(title)}</title>", 1)
     return page.encode("utf-8"), meta

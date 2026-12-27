@@ -83,14 +83,16 @@ function Scores({ data, name }) {
   );
 }
 
-export default function McmcCompare({ chain, specs, fit, chosen, opts, dpi, stamp }) {
+export default function McmcCompare({ chain, specs, fit, chosen, opts, fig, onDrawn, dpi, stamp }) {
   const body = { chains: specs, fit, opts: { unit: opts.unit, tails: opts.tails } };
-  const { data, error, busy } = useAnswer("/api/mcmc/compare", body, { stamp });
+  const { data: got, error, busy } = useAnswer("/api/mcmc/compare", body, { stamp });
+  // the colours are those of the figure; a new one needs no new comparison
+  const data = got && { ...got, chains: got.chains.map((c, k) => ({ ...c, color: opts.parts?.[`chain${k + 1}`]?.color || c.color })) };
   const alone = specs.length === 1;
   return (
     <>
       {alone && !fit && <p className="slab">Tick another chain on the left, or choose the run of a normal fit.</p>}
-      {chosen.length ? <McmcPicture view="compare" chains={specs} params={chosen} opts={fit ? opts : { ...opts, fit: false }} fit={fit} dpi={dpi} stamp={stamp} name={fileName(chain.label, "compared")} /> : <NoneChosen />}
+      {chosen.length ? <McmcPicture view="compare" chains={specs} params={chosen} fig={fig} onDrawn={onDrawn} fit={fit} dpi={dpi} stamp={stamp} name={fileName(chain.label, "compared")} /> : <NoneChosen />}
       <div className="slabs under">
         <ErrorBox error={error} />
         {busy && !data && <p className="slab dim" role="status">Comparing…</p>}

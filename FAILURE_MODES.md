@@ -3,6 +3,67 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **The first reaction behind the About tab took a whole processor core** (2026-12-27, found by measuring, before it was finished).
+  - Symptom: it looked right and moved smoothly. Firefox without a graphics card used about 130% of one core, Chrome up to 108%.
+  - Cause: 13 elements, moved with `transform` 30 times a second. That spares the browser drawing the page, but not putting 13 layers together.
+  - Fix: one canvas over the free part of the sky, 20 pictures a second. Medians of four, measured twice: 30 and 45% in Firefox, where the still
+    page takes 20% and the sky of Runs 105%; 20 and 22% in Chrome, where the still page takes 9 to 14% and Runs 18 to 39%. Not measured with a
+    graphics card in Firefox. Single values in Chrome vary by more than these differences.
+  - The first test of the canvas showed almost no use, and was wrong: the canvas was hardly ever drawn. Count the pictures while you measure.
+- **Discs of the reaction flew in front of the slabs, over the table** (2026-12-27, seen in pictures of all five exits).
+  - Symptom: only for a moment, in two of the five exits. In the first round everything was right.
+  - Cause: the order of the discs was a `z-index` up to 13, and the slabs have 1 to 5. Without a stacking context of its own both count together.
+  - Fix: one canvas has one place in the order, behind the page.
+  - Checked: at 60 moments of all five exits, in Chrome (dark) and Firefox (light), no pixel of the slabs or the headline changes.
+- **The waiting text of the MCMC tab stood in a column one word wide** (2026-12-27, seen by chance in a picture of the tab).
+  - Symptom: while a long chain is checked for the first time, "Checking the chain…" was a thin column of single words. It is gone after about ten
+    seconds, so pictures of the finished tab never showed it.
+  - Cause: a rule of `styles.css` gives the text on a slab no width of its own, because the table beside it sets the width. Here there was no table yet.
+  - Fix: the rule holds only for slabs with something else than text on them.
+  - Checked: in Chrome, with the answer of the server held back: 0 pixels wide before, 715 after. The other tabs look the same with and without it.
+- **The PDF of a Plotly figure lost its subscripts** (2026-12-27, found while the PDF export was built).
+  - Symptom: a valid PDF, with E (MeV) in place of E_c.m. (MeV) and no degree signs. The pause sign of the angle slider was missing too.
+  - Cause: svg2pdf.js 2.10 does not draw the raised and lowered text of Plotly. A sign that the font lacks is left out without a word.
+  - Fix: `web/src/plotlyFiles.js` turns each piece of text into a text of its own, where the browser puts it. Signs that STIX lacks come from
+    DejaVu Sans, and the page names those that neither font has.
+  - Checked: PDF against PNG of the same figure, as pictures, for eight figures in Chrome and Firefox: at most 0.1% of the pixels differ clearly.
+    Before the fix it was up to 1.5%. What is left is the pause sign, which Firefox takes from another font, and "fi", which the browser draws
+    as one joined letter and the PDF as two.
+- **New packages of the page were not installed** (2026-12-27, found before it reached anyone).
+  - Symptom: it would have been "Building the page failed" at the first start after an update that adds a package.
+  - Cause: the start scripts ran `npm install` only when `web/node_modules` did not exist.
+  - Fix: they compare `web/package.json` with the time of the last installation (`node_modules/.package-lock.json`).
+  - Checked: tests for both scripts, and with the real npm.
+- **Two decks read the same file at different angles** (2026-12-26, found while comparing runs).
+  - Symptom: the fits of two runs in one panel look like fits to the same points. One was made to points at 67.5° in the lab, the other to the
+    same points at 63.045° in the lab, up to 20% lower or higher.
+  - Cause: 17 files have angles and values in the centre of mass. The first decks read them as lab values; later decks have them converted. The file
+    names stayed.
+  - Fix: `render.same_set` compares angle and points, not only the file. A run with other points brings its own, hollow, and the page
+    says which panels and by how much.
+  - Checked: 64 of 64 data sets of two real runs are matched, 16 with a mark; every drawn point and curve of six panels agrees with the
+    `.out` files of its run (27 of 27 series, to 1 part in 10⁶).
+- **3D numbers were drawn a third too large** (2026-12-26).
+  - Symptom: tick numbers of 12 pt in a 3D view measured 16 pt, and those of 6 pt measured 4 pt.
+  - Cause: plotly.js 3.1.1 scales the size of 3D tick numbers twice, so the drawn size goes with the square of the one asked for.
+  - Fix: the figure asks for √(12 × size). Numbers of 12 pt are now smaller than before, and right.
+  - Checked: by measuring the drawn numbers at several sizes in Chrome.
+- **The title of a 3D axis jumped to the back while the plot turned** (2026-12-26).
+  - Symptom: four times per turn, the title of the vertical axis stood at the far corner, over the plot, for a moment.
+  - Cause: plotly.js chooses the edge for the title again for every view. Near a quarter turn two edges are equally good.
+  - Fix: `web/src/spin.js` asks plotly.js after each step where the titles are and steps over those few degrees.
+  - Checked: in the page and in the exported HTML, no picture of a turn has the title at the back.
+- **Room kept for labels that are not there** (2026-12-26).
+  - Symptom: the rectangle of a 3D plot covered 45% of the figure. Now it is about 75%, or 87% without the colour bar.
+  - Cause: the panel kept the margins of a 2D panel, for axis numbers and titles that a 3D view draws inside its own box.
+  - Fix: sides of the figure with only 3D views keep no such margins, and the 3D box is as large as its corners and titles allow over a turn.
+  - Checked: by measuring what was drawn at angles all around, in panels of several shapes.
+- **A second value typed quickly undid the first** (2026-12-26).
+  - Symptom: size 80%, then height 35°: the size was 100% again.
+  - Cause: the new view was worked out from the picture on screen, which the server had not yet redrawn.
+  - Fix: the picture moves at once, and the server's figure follows.
+  - Checked: in Firefox and Chrome, both values stay.
+
 - **A chain whose widths AZURE2 cannot convert** (2026-12-24, found by a second independent review).
   - Symptom: AZURE2 prints "Denominator less than zero while transforming" and goes on. The sampled width of that level looks normal, but the
     calculated cross sections belong to another width. The app refused the right deck for such a chain.

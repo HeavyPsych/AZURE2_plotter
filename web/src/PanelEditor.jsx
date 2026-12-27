@@ -4,6 +4,7 @@ import { getJSON } from "./api.js";
 import { FRAME_LABELS, MANY_SETS, diffAngle, extrapSeries, sameKey, segmentTies, sortSeries, testAngle } from "./layout.js";
 import SeriesEditor from "./SeriesEditor.jsx";
 import { Btn, Cap, Check, Color, Num, Range, Row, Section, Sel, Text, fmt, times } from "./ui.jsx";
+import { anglesOf, cameraAt, cameraAtSize, roundCamera, sizeOf, useViews } from "./view3d.js";
 
 const FRAME_OPTS = ["Ex", "Ecm", "Elab"].map((k) => [k, FRAME_LABELS[k]]);
 const LOCS = ["best", "upper right", "upper left", "lower left", "lower right", "right", "center left",
@@ -108,12 +109,28 @@ function channelOf(p, meta, runs, segs) {
   return { C, runId, opts, sets, isOn };
 }
 
-function Channel({ p, set, meta, runs, segs, loadSegs, layoutRuns, dataShown }) {
+// The size and the height of the 3D view on screen. A typed one is kept in the panel, seen from the side it shows now.
+function ViewSize({ p, store, onCamera }) {
+  const v = useViews(store).find((q) => q.row === p.row && q.col === p.col);
+  if (!v) return null;
+  // the picture is moved at once: the figure of the server comes later, and the next value typed starts from what is on screen
+  const show = (cam) => { store.turn?.(v, cam); onCamera(cam); };
+  return (
+    <Row label="Size, height" title="typed values are kept in the panel (Camera: kept view)">
+      <Cap label="size (%)" title="100: the plot fills its panel at the usual height. The wheel does the same; then Keep this camera"><Num value={sizeOf(v.camera)} step={5} min={15} max={400} clip onChange={(x) => show(cameraAtSize(v.camera, x))} width={62} /></Cap>
+      <Cap label="height (°)" title="0: level with the plot; 90: from straight above"><Num value={anglesOf(v.camera).height} step={5} min={-90} max={90} clip onChange={(x) => show(cameraAt(v.camera, { ...anglesOf(v.camera), height: x }))} width={62} /></Cap>
+    </Row>
+  );
+}
+
+function Channel({ p, set, view3d, meta, runs, segs, loadSegs, layoutRuns, dataShown }) {
   const { C, runId, opts, sets, isOn } = channelOf(p, meta, runs, segs);
   // the pull map is made of the data points: with them hidden it is drawn as the fit map, whose settings apply
   const pull = C.heat === "pull" && C.show_data !== false && dataShown !== false;
   useEffect(() => { if (runId && runs.some((r) => r.id === runId)) loadSegs(runId); }, [runId, runs, loadSegs]);
   const setC = (k, v) => set("channel", { ...C, [k]: v });
+  const S = { ...meta.defaults.panel.channel.spin, ...(C.spin || {}) };
+  const setS = (k, v) => setC("spin", { ...S, [k]: v });
   const runOpts = [[null, "same as first series"], ...Object.keys({ ...layoutRuns, ...Object.fromEntries(runs.map((r) => [r.id, 1])) })
     .map((id) => [id, runs.find((r) => r.id === id)?.label || layoutRuns[id]?.label || id])];
   const chan = C.entrance == null ? null : `${C.entrance},${C.exit}`;
@@ -139,6 +156,7 @@ function Channel({ p, set, meta, runs, segs, loadSegs, layoutRuns, dataShown }) 
       {(view === "surface" || (view === "heatmap" && !pull)) && (
         <Row label="Between angles" title="how the values between two angles are filled in. Neither is an R-matrix calculation">
           <Sel value={C.between} options={[["smooth", "smooth"], ["linear", view === "surface" ? "straight lines" : "one row per angle"]]} onChange={(v) => setC("between", v)} />
+          {view === "surface" && <Check value={C.note !== false} onChange={(v) => setC("note", v)} label="note on the figure" title="the line “between the angles: …” at the top of the plot" />}
         </Row>
       )}
       {view === "surface" && (
@@ -155,6 +173,26 @@ function Channel({ p, set, meta, runs, segs, loadSegs, layoutRuns, dataShown }) 
           <Sel value={C.camera && typeof C.camera === "object" ? "kept" : (C.camera || "default")}
             options={C.camera && typeof C.camera === "object" ? [["kept", "kept view (from the preview)"], ...CAMERAS] : CAMERAS}
             onChange={(v) => { if (v !== "kept") setC("camera", v); }} /></Row>
+      )}
+      {(view === "surface" || view === "stacked") && (
+        <>
+          <ViewSize p={p} store={view3d} onCamera={(cam) => setC("camera", roundCamera(cam))} />
+          <Row label="Turn by itself" title="around the vertical axis, in the Plotly preview and in the Interactive HTML. It waits while you hold the mouse, and goes on from there">
+            <Check value={S.on} onChange={(v) => setS("on", v)} label="turn" />
+          </Row>
+          {S.on && (
+            <>
+              <Row label="">
+                <Cap label="how"><Sel value={S.mode} options={[["turn", "all around"], ["swing", "back and forth"]]} onChange={(v) => setS("mode", v)} /></Cap>
+                {S.mode === "swing" && <Cap label="to each side (°)"><Num value={S.swing} step={5} min={1} max={180} clip onChange={(v) => setS("swing", v)} width={62} /></Cap>}
+              </Row>
+              <Row label="">
+                <Cap label={S.mode === "swing" ? "seconds, both ways" : "seconds per turn"} title="more seconds: slower"><Num value={S.seconds} step={5} min={1} max={3600} clip onChange={(v) => setS("seconds", v)} width={62} /></Cap>
+                <Cap label={S.mode === "swing" ? "first to the" : "direction"} title="where the front of the plot goes"><Sel value={S.direction} options={[["left", "left"], ["right", "right"]]} onChange={(v) => setS("direction", v)} /></Cap>
+              </Row>
+            </>
+          )}
+        </>
       )}
       {view === "heatmap" && (
         <Row label="Heat map">
@@ -374,7 +412,7 @@ function Resonances({ p, set, meta, runs, layoutRuns }) {
   );
 }
 
-export default function PanelEditor({ p, index, meta, runs, segs, loadSegs, layoutRuns, renderer, dataShown, extrapMode, extrapShown, onExtrapShow, onExtrapRange, onExtrapSeries, onFlatten,
+export default function PanelEditor({ p, index, meta, runs, segs, loadSegs, layoutRuns, renderer, view3d, dataShown, extrapMode, extrapShown, onExtrapShow, onExtrapRange, onExtrapSeries, onFlatten,
   onChange, onAddSeries, onClear, onDelete }) {
   const set = (k, v) => onChange({ ...p, [k]: v });
   const view = p.view || "2d";
@@ -436,7 +474,7 @@ export default function PanelEditor({ p, index, meta, runs, segs, loadSegs, layo
           )}
           <Section title="Channel (Plotly view)">
             {quantity}
-            <Channel p={{ ...p, view }} set={set} meta={meta} runs={runs} segs={segs} loadSegs={loadSegs} layoutRuns={layoutRuns} dataShown={dataShown} />
+            <Channel p={{ ...p, view }} set={set} view3d={view3d} meta={meta} runs={runs} segs={segs} loadSegs={loadSegs} layoutRuns={layoutRuns} dataShown={dataShown} />
           </Section>
           {extrapolation}
         </>

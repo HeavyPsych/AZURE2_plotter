@@ -38,10 +38,12 @@ export const fileName = (...t) => t.join("_").replace(/[\\/:*?"<>|\s]+/g, "_");
 
 const FORMATS = [["pdf", "PDF"], ["svg", "SVG"], ["png", "PNG"]];
 
-// One figure with its downloads: what is shown is the PNG of the file that is downloaded.
-export function McmcPicture({ view, chains, params, opts, fit, stamp, name, dpi, onCell, children }) {
+// One figure with its downloads: what is shown is the PNG of the file that is downloaded. fig(view): its settings; onDrawn(view, axes): what its axes are.
+export function McmcPicture({ view, chains, params, fig, onDrawn, fit, stamp, name, dpi, onCell, children }) {
+  const opts = fig(view);
   const body = { view, chains, params, opts, ...(fit ? { fit } : {}) };
   const { data, error, busy } = useAnswer("/api/mcmc/figure", { ...body }, { stamp, hold: view + chains.map((c) => c.id).join() });
+  useEffect(() => { if (data?.axes) onDrawn(view, data.axes); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
   const [saving, setSaving] = useState(null);
   const [failed, setFailed] = useState(null);
   const save = async (format) => {
@@ -193,18 +195,18 @@ export function Overview({ chain, info, spec, onRename }) {
 // ------------------------------------------------------------------ Traces, Likelihood
 export const NoneChosen = () => <p className="hint slab">Choose at least one parameter at the left.</p>;
 
-export function Traces({ chain, spec, chosen, opts, dpi, stamp }) {
+export function Traces({ chain, spec, chosen, fig, onDrawn, dpi, stamp }) {
   if (!chosen.length) return <NoneChosen />;
-  return <McmcPicture view="trace" chains={[spec]} params={chosen} opts={opts} dpi={dpi} stamp={stamp} name={fileName(chain.label, "traces")} />;
+  return <McmcPicture view="trace" chains={[spec]} params={chosen} fig={fig} onDrawn={onDrawn} dpi={dpi} stamp={stamp} name={fileName(chain.label, "traces")} />;
 }
 
-export function Likelihood({ chain, info, spec, opts, dpi, stamp }) {
+export function Likelihood({ chain, info, spec, opts, fig, onDrawn, dpi, stamp }) {
   const b = info.best;
   if (!b) return <div className="slabs"><p className="hint slab">This file has no likelihood: it holds only the samples.</p></div>;
   const rows = info.params.map((p, i) => [p, ...unitOf(p, b.values[i], opts.unit)]);
   return (
     <>
-      <McmcPicture view="likelihood" chains={[spec]} params={[]} opts={opts} dpi={dpi} stamp={stamp} name={fileName(chain.label, "likelihood")} />
+      <McmcPicture view="likelihood" chains={[spec]} params={[]} fig={fig} onDrawn={onDrawn} dpi={dpi} stamp={stamp} name={fileName(chain.label, "likelihood")} />
       <div className="slabs under">
         <section className="slab">
           <h2>Best sample</h2>
@@ -320,10 +322,10 @@ export function DerivedTable({ chain, spec, opts, stamp }) {
 
 // ------------------------------------------------------------------ Posteriors
 export function Posteriors(props) {
-  const { chain, info, spec, chosen, opts, dpi, stamp } = props;
+  const { chain, info, spec, chosen, fig, onDrawn, dpi, stamp } = props;
   return (
     <>
-      {chosen.length ? <McmcPicture view="posterior" chains={[spec]} params={chosen} opts={opts} dpi={dpi} stamp={stamp} name={fileName(chain.label, "posteriors")} /> : <NoneChosen />}
+      {chosen.length ? <McmcPicture view="posterior" chains={[spec]} params={chosen} fig={fig} onDrawn={onDrawn} dpi={dpi} stamp={stamp} name={fileName(chain.label, "posteriors")} /> : <NoneChosen />}
       <div className="slabs under">
         <p className="slab">{info.priors.text}</p>
         <SummaryTable {...props} />
@@ -336,7 +338,7 @@ export function Posteriors(props) {
 // ------------------------------------------------------------------ Correlations
 const signed = (v) => (v == null ? "–" : `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(Math.abs(v) > 0.995 ? 4 : 2)}`);
 
-export function Correlations({ chain, info, spec, chosen, opts, dpi, stamp, only, pair, onPair }) {
+export function Correlations({ chain, info, spec, chosen, opts, fig, onDrawn, dpi, stamp, only, pair, onPair }) {
   const body = { kind: "matrix", chains: [spec], opts: { unit: opts.unit, how: opts.how } };
   const { data, error, busy } = useAnswer("/api/mcmc/table", body, { stamp });
   const list = data?.rows || [];
@@ -344,7 +346,14 @@ export function Correlations({ chain, info, spec, chosen, opts, dpi, stamp, only
   const now = ok ? pair : list.length ? [list[0].a, list[0].b] : null;
   const shown = only ? chosen : [];
   const same = (r) => now && Math.min(...now) === r.a && Math.max(...now) === r.b;
-  const pic = { chains: [spec], opts, dpi, stamp };
+  const pic = { chains: [spec], fig, onDrawn, dpi, stamp };
+  // the pair plot is below the matrix and above the list: a click in either brings it into view, if it is not there already
+  const plot = useRef(null);
+  const [asked, setAsked] = useState(0);
+  const pick = (p) => { onPair(p); setAsked((n) => n + 1); };
+  useEffect(() => {
+    if (asked) plot.current?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [asked]);
   return (
     <>
       {info.n_walkers <= info.n_params && <p className="slab care-note">With {info.n_walkers} walkers this chain can move in only {info.n_walkers - 1} of {info.n_params} directions.
@@ -352,11 +361,11 @@ export function Correlations({ chain, info, spec, chosen, opts, dpi, stamp, only
       <div className="corr">
         <div>
           {only && chosen.length < 2 ? <p className="hint slab">Choose at least two parameters on the left, or show all of them.</p>
-            : <McmcPicture {...pic} view="matrix" params={shown} name={fileName(chain.label, opts.how)} onCell={(c) => c.a !== c.b && onPair([c.b, c.a])}>
+            : <McmcPicture {...pic} view="matrix" params={shown} name={fileName(chain.label, opts.how)} onCell={(c) => c.a !== c.b && pick([c.b, c.a])}>
               <span className="dim">Click a cell to see its pair.</span></McmcPicture>}
         </div>
         <div>
-          {now && <McmcPicture {...pic} view="pair" params={now} name={fileName(chain.label, "pair", ...now.map((i) => info.params[i].label))} />}
+          {now && <div className="pair-plot" ref={plot}><McmcPicture {...pic} view="pair" params={now} name={fileName(chain.label, "pair", ...now.map((i) => info.params[i].label))} /></div>}
           <section className="slab">
             <h2>Strongest pairs</h2>
             <ErrorBox error={error} />
@@ -367,7 +376,7 @@ export function Correlations({ chain, info, spec, chosen, opts, dpi, stamp, only
               <table className="tbl small pairs"><thead><tr><th>Pair</th><th>r</th><th title="correlation of the ranks: it suits lopsided posteriors">Rank r</th></tr></thead>
                 <tbody>{list.map((r) => (
                   <tr key={`${r.a}-${r.b}`} className={same(r) ? "on" : ""}>
-                    <td><button className="link" aria-pressed={!!same(r)} onClick={() => onPair([r.a, r.b])}><span>{r.label_a}</span><span>{r.label_b}</span></button></td>
+                    <td><button className="link" aria-pressed={!!same(r)} onClick={() => pick([r.a, r.b])}><span>{r.label_a}</span><span>{r.label_b}</span></button></td>
                     <td>{signed(r.r)}</td><td>{signed(r.rank)}</td></tr>))}</tbody></table>
             </>}
           </section>

@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import time
 
 import numpy as np
@@ -15,6 +16,29 @@ from .azr import parse_deck
 
 STALE_SLACK_S = 5.0
 SOURCE_FILES = ("segments.json", "segments_used.json")
+
+_INITIALS = r"(?:[^\W\d_]{1,2}\.[\s-]*)+"
+_SURNAME = r"(?:(?:de|del|da|dos|di|la|le|van|von|der|den|ter)\s+)*[^\W\d_](?:[\w'’-]*\w)?"
+_AUTHOR = re.compile(rf"\s*({_INITIALS})?\s*({_SURNAME})")
+_YEAR = re.compile(r"\(((?:18|19|20)\d\d)[a-z]?\)")
+_IN_NAME = re.compile(r"([A-Z][^\W\d_]+)((?:19|20)\d\d)(?!\d)")
+
+
+def source_name(source, file):
+    """Who measured a data set and when, in one way of writing: "M. Munch et al. (2020)". From its source, which begins with the authors
+    ("M.Munch+(2020), ..."), or from a file name like Forsyth1965_a0_8deg.dat. None if authors or year are not known."""
+    year = _YEAR.search(source or "")
+    first = _AUTHOR.match(source or "")
+    if not year or not first or first.end() > year.start():
+        m = _IN_NAME.match(file or "")
+        return f"{m[1]} ({m[2]})" if m else None
+    name = lambda m: f"{re.sub(r'[ ]+', '', m[1] or '')} {m[2]}".strip()
+    rest = source[first.end():year.start()]
+    others = re.match(r"\s*(?:and|&)\s+", rest)
+    second = others and _AUTHOR.match(rest, others.end())
+    if re.match(r"\s*(?:\+|,?\s*et\.?\s*al\b)", rest) or (rest.lstrip().startswith(",") and re.search(rf"\b(?:and|&)\s+{_INITIALS}{_SURNAME}", rest)):
+        return f"{name(first)} et al. ({year[1]})"
+    return f"{name(first)} and {name(second)} ({year[1]})" if second else f"{name(first)} ({year[1]})"
 
 
 class Run:
@@ -186,7 +210,7 @@ class Run:
                    (f" {s.angle:g}°" if s.isdiff == 1 else "")
             seg = dict(index=s.index, order=gidx, entrance=s.entrance, exit=s.exit, channel=ex["short"],
                        channel_tex=ex["tex"], isdiff=s.isdiff, angle=s.angle, file=base, path=s.path,
-                       source=source, label=auto, emin_lab=s.emin, emax_lab=s.emax,
+                       source=source, who=source_name(source, base), label=auto, emin_lab=s.emin, emax_lab=s.emax,
                        n=None if block is None else int(block.shape[0]),
                        ncol=None if block is None else int(block.shape[1]))
             if block is not None and block.shape[1] >= 9:

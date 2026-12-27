@@ -1,6 +1,5 @@
 // Plotly view helpers. plotly.js is served by our own server from the plotly Python package
 // (/api/plotly.min.js): it works offline and is the same version that wrote the figure JSON.
-import { postJSON } from "./api.js";
 
 let loading = null;
 export function loadPlotly(version) {
@@ -126,21 +125,4 @@ export function axisRange(gd, ref) {
   const ax = gd?._fullLayout?.[axisKey(ref)];
   if (!ax || !ax.range) return null;
   return ax.type === "log" ? ax.range.map((v) => 10 ** v) : ax.range.slice();
-}
-
-// PNG or SVG of the Plotly figure at its true size (not the fitted preview), drawn by the browser.
-export async function downloadPlotlyImage({ layout, quantityOverride, format, dpi, name, version }) {
-  const Plotly = await loadPlotly(version);
-  const r = await postJSON("/api/plotly", { layout, quantity_override: quantityOverride || null, scale: 1 });
-  const f = r.figure;
-  await uprightTitles(Plotly, f.layout);
-  const url = await Plotly.toImage({ data: f.data, layout: f.layout, frames: f.frames || [] },
-    { format, width: f.layout.width, height: f.layout.height, scale: format === "png" ? (dpi || 96) / 96 : 1 });
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${name || "figure"}.${format}`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  return r.meta?.warnings || [];
 }

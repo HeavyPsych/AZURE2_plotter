@@ -2,17 +2,18 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { getJSON, postBlob, postJSON, sendJSON, downloadBlob, downloadText } from "./api.js";
 import { useHistory, useLocalStorage } from "./hooks.js";
 import {
-  MANY_SETS, angleColors, anyExtrap, applyGrid, aroundCell, clone, completeLayout, copyToAll, diffAngle, drawable, embedRuns, extrapMode, extrapShown, filledPanels, inGrid,
+  MANY_SETS, addRunFits, angleColors, anyExtrap, applyGrid, aroundCell, clone, completeLayout, copyToAll, dataSets, diffAngle, drawable, embedRuns, extrapMode, extrapShown, filledPanels, inGrid,
   legendsTooWide,
-  newLayout, newPanel, newSeries, panelIndexAt, setExtrapRange, setPanelExtrap, suggestGrids, updatePanel,
+  newLayout, newPanel, newSeries, oneLegend, panelIndexAt, removeRunFits, runFits, setExtrapRange, setPanelExtrap, styleRunFits, suggestGrids, updatePanel,
 } from "./layout.js";
 import AddSeries from "./AddSeries.jsx";
 import GridSuggestions from "./GridSuggestions.jsx";
 import PanelEditor from "./PanelEditor.jsx";
 import Preview from "./Preview.jsx";
 import PlotlyPreview from "./PlotlyPreview.jsx";
-import { downloadPlotlyImage } from "./plotlyLib.js";
+import { plotlyPictures } from "./plotlyFiles.js";
 import ExportView from "./ExportView.jsx";
+import { FigureRuns, useSameData } from "./RunFits.jsx";
 import { createView3d } from "./view3d.js";
 import { Btn, Cap, Check, ErrorBox, Num, Row, Section, Sel, Text } from "./ui.jsx";
 import ScrollPane from "./ScrollPane.jsx";
@@ -82,6 +83,8 @@ function LabelSel({ value, onChange }) {
 // Numbers and titles of the axes in the Plotly view: sizes and distances in pt, lengths of the 3D box in times the usual.
 // An empty box shows, in grey, what is used then.
 const is3D = (v) => v === "surface" || v === "stacked";
+const PT = 74;      // width of the boxes for sizes in points: "12.5" and the arrows, which are widest in Firefox
+
 function AxesRows({ F, PL, set, reset, views }) {
   const three = views.some(is3D);
   const kinds = [...(views.some((v) => !is3D(v)) || !three ? ["axes2d"] : []), ...(three ? ["axes3d"] : [])];
@@ -91,7 +94,7 @@ function AxesRows({ F, PL, set, reset, views }) {
   };
   const box = (kind, k, label, title, more = {}) => (
     <Cap key={k} label={label} title={title}>
-      <Num value={PL[kind]?.[k] ?? null} nullable placeholder={String(usual[kind][k] ?? 1)} width={58} step={1} min={0} {...more} onChange={(v) => set(kind, k, v)} />
+      <Num value={PL[kind]?.[k] ?? null} nullable placeholder={String(usual[kind][k] ?? 1)} width={PT} step={1} min={0} {...more} onChange={(v) => set(kind, k, v)} />
     </Cap>
   );
   const changed = kinds.some((kind) => Object.values(PL[kind] || {}).some((v) => v !== null && v !== undefined));
@@ -101,17 +104,17 @@ function AxesRows({ F, PL, set, reset, views }) {
         const name = kind === "axes3d" ? "3D" : "2D";
         return (
           <Fragment key={kind}>
-            <Row label={`${name} text size (pt)`}>
+            <Row wide label={`${name} text size (pt)`}>
               {box(kind, "tick_size", "numbers", "the numbers along the axes, and those of the colour bar", { min: 1 })}
               {box(kind, "title_size", "titles", "axis titles such as E c.m. (MeV)", { min: 1 })}
             </Row>
-            <Row label={`${name} distance (pt)`}>
+            <Row wide label={`${name} distance (pt)`}>
               {box(kind, "tick_gap", "plot to numbers", "from the axis to its numbers", kind === "axes2d" ? { min: -50 } : {})}
               {box(kind, "title_gap", "numbers to title", kind === "axes2d" ? "from the numbers to the axis title. Plotly keeps the title clear of the numbers, so very small values change nothing" : "from the numbers to the axis title")}
             </Row>
             {kind === "axes3d" && (
-              <Row label="3D axis length" title="1 is the usual length. The whole box is made smaller if a longer axis does not fit its panel">
-                {[["len_x", "energy"], ["len_y", "angle"], ["len_z", "height"]].map(([k, l]) => box(kind, k, l, "times the usual length (0.2 to 5)", { step: 0.1, min: 0.2, max: 5, width: 52 }))}
+              <Row wide label="3D axis length" title="1 is the usual length. The whole box is made smaller if a longer axis does not fit its panel">
+                {[["len_x", "energy"], ["len_y", "angle"], ["len_z", "height"]].map(([k, l]) => box(kind, k, l, "times the usual length (0.2 to 5)", { step: 0.1, min: 0.2, max: 5 }))}
               </Row>
             )}
           </Fragment>
@@ -190,6 +193,20 @@ export default function FigureTab({ meta, runs, active = true }) {
   const setLeg = (k, v) => setLay((L) => ({ ...L, figure: { ...L.figure, legend: { ...L.figure.legend, [k]: v } } }));
   const PL = { ...meta.defaults.figure.plotly, ...(F.plotly || {}) };
   const setPL = (k, v) => setLay((L) => ({ ...L, figure: { ...L.figure, plotly: { ...meta.defaults.figure.plotly, ...(L.figure.plotly || {}), [k]: v } } }));
+  // the text sizes of the view on screen. Plotly's own ones are empty until typed: then they are those of matplotlib
+  const inPlotly = renderer === "plotly";
+  const setText = (k, v) => (inPlotly ? setPL("text", { ...(PL.text || {}), [k]: v }) : k === "legend_size" ? setLeg("fontsize", v) : setF(k, v));
+  const textBox = (k, label, title) => {
+    const base = k === "legend_size" ? F.legend.fontsize : F[k];
+    return (
+      <Cap label={label} title={title}>
+        <Num key={inPlotly ? "plotly" : "mpl"} value={inPlotly ? PL.text?.[k] ?? null : base} nullable={inPlotly} placeholder={inPlotly ? String(base) : undefined}
+          step={1} min={1} onChange={(v) => setText(k, v)} width={PT} />
+      </Cap>
+    );
+  };
+  const ownText = inPlotly && Object.values(PL.text || {}).some((v) => v != null);
+  const shownF = inPlotly ? { ...F, ...Object.fromEntries(["tick_size", "label_size"].map((k) => [k, PL.text?.[k] ?? F[k]])) } : F;
   const setAxes = (kind, k, v) => setPL(kind, { ...(PL[kind] || {}), [k]: v });
   const panel = lay.panels[sel] && inGrid(lay, lay.panels[sel]) ? lay.panels[sel] : null;
   const cell = panel ? [panel.row, panel.col] : [0, 0];
@@ -230,13 +247,20 @@ export default function FigureTab({ meta, runs, active = true }) {
     if (kinds.band) out.push(newSeries(meta, { run: runId, kind: "band", segment: seg.order, segment_key: seg.segment_key, label: "uncertainty band", color: nData > 1 ? st.color : "#000000" }));
     return out;
   };
-  const addToPanel = (runId, chosen, tests, kinds) => {
+  // the fits of several runs on the same data (RunFits.jsx)
+  const names = Object.fromEntries([...Object.entries(lay.runs || {}), ...runs.map((r) => [r.id, r])].map(([id, r]) => [id, r?.label || id]));
+  const same = useSameData(lay.runs, useMemo(() => dataSets(lay), [lay]), [...new Set([...runs.map((r) => r.id), ...runFits(lay).map((f) => f.run)])],
+    runs.map((r) => r.status?.updated).join(), active);
+  const toggleRun = (id, on) => setLay((L) => (on ? addRunFits : removeRunFits)(meta, L, id, same.found, names), { coalesce: false });
+  const withRuns = (L, { also = [], found }, only) => also.reduce((N, id) => addRunFits(meta, N, id, found, names, only), L);
+
+  const addToPanel = (runId, chosen, tests, kinds, more = {}) => {
     if (!panel) return;
     const k0 = panel.series.filter((s) => s.kind === "data").length;
     const n = k0 + chosen.length;
     const add = chosen.flatMap((g, k) => makeSeries(runId, g, kinds, k0 + k, n));
     tests.forEach((t) => add.push(newSeries(meta, { run: runId, kind: "extrap", test: t.index, label: "R-matrix", color: "#000000", lw: 2 })));
-    setLay((L) => updatePanel(L, sel, (p) => ({ ...p, series: [...p.series, ...add] })), { coalesce: false });
+    setLay((L) => withRuns(updatePanel(L, sel, (p) => ({ ...p, series: [...p.series, ...add] })), more, (p) => p.row === panel.row && p.col === panel.col), { coalesce: false });
     setAdding(false);
   };
   // curves of the .extrap file ticked in the panel editor. With the figure's switch on "nowhere" they would stay hidden
@@ -252,7 +276,15 @@ export default function FigureTab({ meta, runs, active = true }) {
     setLay((L) => updatePanel(L, sel, (p) => ({ ...p, series: [...p.series, ...add],
       ...(sets.length > MANY_SETS ? { legend: { ...p.legend, show: false } } : {}) })), { coalesce: false });
   };
-  const fillGrid = (runId, chosen, kinds, { angleText, grow, shape }) => {
+  const fillGrid = (runId, chosen, kinds, { angleText, grow, shape, also = [], found }) => {
+    // the panels of the grid from number `start` on are new: they get the other runs, and one legend if each panel says its angle
+    const compare = (L, start) => {
+      if (!also.length) return L;
+      const isNew = (p) => { const k = p.row * L.figure.cols + p.col - start; return p.col < L.figure.cols && k >= 0 && k < chosen.length; };
+      const N = withRuns(L, { also, found }, isNew);
+      return chosen.length > 1 && angleText && chosen.every((g) => diffAngle(g) != null) 
+        ? oneLegend(meta, N, isNew, (s) => chosen.find((g) => g.order === s.segment)?.who) : N;
+    };
     // the new panels show one data set each: a 3D or heat-map panel lends them its axes, not its view
     const FLAT = { view: "2d", channel: clone(meta.defaults.panel.channel), title: "" };
     const made = (base, g, at) => ({
@@ -263,7 +295,7 @@ export default function FigureTab({ meta, runs, active = true }) {
     if (shape) {                                   // a suggested grid: everything in the figure is placed again
       const [before, after] = aroundCell(lay, cell);
       const base = panel ? clone(panel) : newPanel(meta, 0, 0);
-      setLay((L) => applyGrid(L, shape, [...before, ...chosen.map((g) => made(base, g, {})), ...after]), { coalesce: false });
+      setLay((L) => compare(applyGrid(L, shape, [...before, ...chosen.map((g) => made(base, g, {})), ...after]), before.length), { coalesce: false });
       setSel(before.length);
       setAdding(false);
       return;
@@ -283,7 +315,7 @@ export default function FigureTab({ meta, runs, active = true }) {
         const q = made(base, g, { row: r, col: c });
         if (i >= 0) panels[i] = q; else panels.push(q);
       });
-      return { ...L, figure: { ...L.figure, rows }, panels };
+      return compare({ ...L, figure: { ...L.figure, rows }, panels }, start);
     }, { coalesce: false });
     setAdding(false);
   };
@@ -295,7 +327,7 @@ export default function FigureTab({ meta, runs, active = true }) {
   // grid shapes for the panels that hold something; the shape in use is not offered again
   const filled = filledPanels(lay);
   const suggested = suggestGrids(filled.length, F, filled.some((p) => ["surface", "stacked"].includes(p.view)))
-    .filter((g) => !(g.rows === F.rows && g.cols === F.cols && g.width_in === F.width_in && g.height_in === F.height_in));
+    .filter((g) => !(g.rows === F.rows && g.cols === F.cols && g.width_in === F.width_in && g.height_in === F.height_in && g.text.tick_size === F.tick_size));
   const useShape = (g) => {
     const at = filled.indexOf(panel);
     setLay((L) => applyGrid(L, g), { coalesce: false });
@@ -331,28 +363,25 @@ export default function FigureTab({ meta, runs, active = true }) {
     try { await fn(); } catch (e) { setErr(e); }
     setBusy(null);
   };
+  // The files of the view on screen, for the zip and for the folder. The server makes those of matplotlib and every HTML; the pictures
+  // of the Plotly view are drawn here.
+  const exportRequest = async () => {
+    const ask = { layout: await asSeen(), name: layName, formats: exp.formats, dpi: exp.dpi, both: exp.both, legend: exp.legend };
+    if (renderer !== "plotly") return [ask, []];
+    const { pictures, warnings } = await plotlyPictures({ ...ask, version: meta.plotly_version });
+    return [{ ...ask, pictures }, warnings];
+  };
+  const warned = (...lists) => { const w = [...new Set(lists.flat())]; return w.length ? "Warnings:\n" + w.join("\n") : ""; };
   const doExport = () => run("export", async () => {
-    const layout = await asSeen();
-    for (const fmt of exp.formats) {
-      const { blob, filename } = await postBlob("/api/export", { layout, format: fmt, dpi: exp.dpi, both: exp.both, name: layName });
-      downloadBlob(blob, filename);
-    }
-    if (exp.legend) {
-      const { blob, filename } = await postBlob("/api/legend", { layout: drawn, format: "png", dpi: exp.dpi, name: layName });
-      downloadBlob(blob, filename);
-    }
-  });
-  const doPlotlyImage = (format) => run("plotly-" + format, async () => {
-    const w = await downloadPlotlyImage({ layout: await asSeen(), format, dpi: exp.dpi, name: layName, version: meta.plotly_version });
-    if (w.length) setMsg("Warnings:\n" + w.join("\n"));
-  });
-  const doPlotlyHtml = () => run("plotly-html", async () => {
-    const { blob, filename } = await postBlob("/api/export", { layout: await asSeen(), format: "html", name: layName });
+    const [ask, w] = await exportRequest();
+    const { blob, filename, warnings } = await postBlob("/api/export", ask);
     downloadBlob(blob, filename);
+    setMsg(warned(w, warnings) || null);
   });
   const doSave = () => run("save", async () => {
-    const r = await postJSON("/api/export/save", { layout: await asSeen(), folder: exp.folder, name: layName, formats: exp.formats, dpi: exp.dpi, both: exp.both, legend: exp.legend });
-    setMsg("Wrote:\n" + r.written.join("\n") + (r.warnings.length ? "\nWarnings:\n" + r.warnings.join("\n") : ""));
+    const [ask, w] = await exportRequest();
+    const r = await postJSON("/api/export/save", { ...ask, folder: exp.folder });
+    setMsg(["Wrote:", ...r.written, warned(w, r.warnings)].filter(Boolean).join("\n"));
   });
   const saveLayout = () => run("saveLayout", async () => {
     const r = await (await sendJSON(`/api/layouts/${encodeURIComponent(layName)}`, embedRuns(lay, runs), "PUT")).json();
@@ -438,7 +467,7 @@ export default function FigureTab({ meta, runs, active = true }) {
             <Num value={F.cols} step={1} min={1} max={12} onChange={(v) => setF("cols", Math.max(1, Math.round(v)))} width={46} /> cols</Row>
           {suggested.length > 0 && (
             <>
-              <Row label="Suggested" title="shapes that suit the number of panels that hold something. A click sets the grid and the size, and places the panels row by row"><span className="dim">for {filled.length} panels</span></Row>
+              <Row label="Suggested" title="figures in their true size on a page (16 cm wide) or a slide, with text that can be read there. A click sets the grid, the size and the text sizes of both views, and places the panels row by row"><span className="dim">for {filled.length} panels</span></Row>
               <GridSuggestions n={filled.length} list={suggested} onPick={useShape} />
             </>
           )}
@@ -454,6 +483,12 @@ export default function FigureTab({ meta, runs, active = true }) {
               <button className="link" onClick={() => setLay((L) => ({ ...L, panels: L.panels.filter((p) => inGrid(L, p)) }), { coalesce: false })}>remove them</button></p>
           )}
         </Section>
+        {lay.panels.some((p) => p.series.some((s) => s.kind === "data" || s.kind === "fit")) && (
+          <Section title="Runs in this figure">
+            <FigureRuns layout={lay} runs={runs} names={names} same={same} palette={meta.palette} onToggle={toggleRun}
+              onStyle={(id, patch) => setLay((L) => styleRunFits(L, id, patch))} />
+          </Section>
+        )}
         <Section title="Shared axes and spacing">
           <Row label="Share x"><Sel value={F.sharex} options={[["none", "no"], ["all", "all"], ["col", "per column"]]} onChange={(v) => setF("sharex", v)} /></Row>
           <Row label="Share y"><Sel value={F.sharey} options={[["none", "no"], ["all", "all"], ["row", "per row"]]} onChange={(v) => setF("sharey", v)} /></Row>
@@ -475,10 +510,14 @@ export default function FigureTab({ meta, runs, active = true }) {
           )}
         </Section>
         <Section title="Text sizes">
-          <Row label="Font sizes (pt)">
-            <Cap label="base text" title="panel titles and the common x/y labels (both drawn 1.2 times this size), and any other text without its own size"><Num value={F.font_size} step={1} onChange={(v) => setF("font_size", v)} width={52} /></Cap>
-            <Cap label="tick numbers" title="the numbers on the axes"><Num value={F.tick_size} step={1} onChange={(v) => setF("tick_size", v)} width={52} /></Cap>
-            <Cap label="axis titles" title="axis titles such as E x (MeV); also the panel label unless it has its own size"><Num value={F.label_size} step={1} onChange={(v) => setF("label_size", v)} width={52} /></Cap></Row>
+          <Row wide label={inPlotly ? "Plotly view (pt)" : "matplotlib view (pt)"}>
+            {textBox("font_size", "base text", "panel titles and the common x/y labels (both drawn 1.2 times this size), and any other text without its own size")}
+            {textBox("tick_size", "tick numbers", "the numbers on the axes")}
+            {textBox("label_size", "axis titles", "axis titles such as E x (MeV); also the panel label unless it has its own size")}</Row>
+          {inPlotly && (
+            <p className="hint">For the Plotly view only. An empty box follows matplotlib, whose size it shows in grey.
+              {ownText && <>{" "}<button className="link" onClick={() => setPL("text", { ...meta.defaults.figure.plotly.text })}>all as in matplotlib</button></>}</p>
+          )}
           <ul className="hint fontkey">
             <li><b>base text</b>: panel titles and the common x and y labels (drawn 1.2 times this size)</li>
             <li><b>tick numbers</b>: the numbers along the axes</li>
@@ -488,7 +527,7 @@ export default function FigureTab({ meta, runs, active = true }) {
         </Section>
         {renderer === "plotly" && (
           <Section title="Axes (Plotly view)">
-            <AxesRows F={F} PL={PL} set={setAxes} reset={(kinds) => setLay((L) => {
+            <AxesRows F={shownF} PL={PL} set={setAxes} reset={(kinds) => setLay((L) => {
               const plotly = { ...(L.figure.plotly || {}) };
               kinds.forEach((k) => { delete plotly[k]; });
               return { ...L, figure: { ...L.figure, plotly } };
@@ -524,7 +563,7 @@ export default function FigureTab({ meta, runs, active = true }) {
           )}
           {F.legend.mode !== "none" && (
             <Row label="Style">
-              <Cap label="text size (pt)"><Num value={F.legend.fontsize} step={1} onChange={(v) => setLeg("fontsize", v)} width={52} /></Cap>
+              {textBox("legend_size", "text size (pt)", inPlotly ? "in the Plotly view; empty: as in matplotlib" : "in matplotlib; the Plotly view follows it unless it has its own")}
               <Check value={F.legend.frameon} onChange={(v) => setLeg("frameon", v)} label="frame" /></Row>
           )}
         </Section>
@@ -545,33 +584,21 @@ export default function FigureTab({ meta, runs, active = true }) {
           <Btn disabled={!panel || !copyGroups.length} onClick={() => setLay((L) => copyToAll(L, sel, copyGroups), { coalesce: false })}>Apply to all panels</Btn>
         </Section>
         <Section title="Export">
-          {renderer === "plotly" && (
-            <>
-              {/* a div, not a Row: Row is a <label>, which would pass a click on its text to the first button */}
-              <div className="row" title="the interactive figure: HTML opens offline in any browser (plotly.js inside); PNG and SVG at the figure size">
-                <span className="row-label">Plotly view</span>
-                <span className="row-ctl btns">
-                  <Btn kind="primary" onClick={doPlotlyHtml} busy={busy === "plotly-html"}>Interactive HTML</Btn>
-                  <Btn onClick={() => doPlotlyImage("png")} busy={busy === "plotly-png"} title={`PNG at ${exp.dpi} dpi`}>PNG</Btn>
-                  <Btn onClick={() => doPlotlyImage("svg")} busy={busy === "plotly-svg"}>SVG</Btn>
-                </span>
-              </div>
-              <ExportView store={view3d} selected={panel ? [panel.row, panel.col] : null} />
-              <p className="hint">PDF and the thesis files below come from matplotlib.</p>
-            </>
-          )}
+          <p className="hint">{inPlotly ? "Saves the Plotly figure, as on screen." : "Saves the matplotlib figure."}</p>
+          {inPlotly && <ExportView store={view3d} selected={panel ? [panel.row, panel.col] : null} />}
           <Row label="Formats">
             {["pdf", "png", "svg", "html"].map((f) => (
               <Check key={f} value={exp.formats.includes(f)} label={f.toUpperCase()}
-                title={f === "html" ? "interactive Plotly page (opens offline in any browser)" : "matplotlib (thesis style)"}
+                title={f === "html" ? "interactive Plotly page (opens offline in any browser)" : inPlotly ? "the Plotly figure" : "matplotlib (thesis style)"}
                 onChange={(v) => setExp({ ...exp, formats: v ? [...exp.formats, f] : exp.formats.filter((x) => x !== f) })} />
             ))}
           </Row>
           <Row label="DPI"><Num value={exp.dpi} step={50} min={50} onChange={(v) => setExp({ ...exp, dpi: v })} /></Row>
           <Row label="Both σ and S" title="writes <name>_cross_section and <name>_s_factor"><Check value={exp.both} onChange={(v) => setExp({ ...exp, both: v })} /></Row>
-          <Row label="Legend file"><Check value={exp.legend} onChange={(v) => setExp({ ...exp, legend: v })} /></Row>
+          <Row label="Legend file" title="the legend alone, as <name>_legend, in every ticked format (PNG if only HTML is ticked)"><Check value={exp.legend} onChange={(v) => setExp({ ...exp, legend: v })} /></Row>
           <div className="btns">
-            <Btn kind="primary" onClick={doExport} busy={busy === "export"} disabled={!exp.formats.length}>Download</Btn>
+            <Btn kind="primary" onClick={doExport} busy={busy === "export"} disabled={!exp.formats.length}
+              title="one file as it is; from two on, one zip with <name>.layout.json">Download</Btn>
           </div>
           <Row label="Folder"><Text value={exp.folder} onChange={(v) => setExp({ ...exp, folder: v })} width="14em" mono placeholder="~/figures" /></Row>
           <Btn onClick={doSave} busy={busy === "save"} disabled={!exp.folder || !exp.formats.length}
@@ -594,7 +621,7 @@ export default function FigureTab({ meta, runs, active = true }) {
           <AddSeries runs={runs} segs={segs} loadSegs={loadSegs} layout={lay} cell={cell}
             onAdd={addToPanel} onFill={fillGrid} onClose={() => setAdding(false)} />
         ) : panel ? (
-          <PanelEditor p={panel} index={sel} meta={meta} runs={runs} segs={segs} loadSegs={loadSegs} layoutRuns={lay.runs} renderer={renderer}
+          <PanelEditor p={panel} index={sel} meta={meta} runs={runs} segs={segs} loadSegs={loadSegs} layoutRuns={lay.runs} renderer={renderer} view3d={view3d}
             dataShown={F.show_data !== false}
             extrapMode={extrapMode(lay)} extrapShown={extrapShown(lay, panel)}
             onExtrapShow={(v) => setLay((L) => setPanelExtrap(meta, L, sel, v), { coalesce: false })}

@@ -1035,18 +1035,119 @@ def test_panel_label_can_be_hidden(p11b, view):
     assert n == {None: 1, True: 1, False: 0}               # shown unless switched off
 
 
-def test_the_3d_box_shrinks_in_narrow_panels_only(p11b):
-    """Plotly sizes it by the height alone; the camera must not change with the panel's shape"""
+def test_the_3d_box_follows_the_room_of_its_panel(p11b):
+    """The box is as large as its panel allows; the camera does not change with the panel's shape"""
     def scene(cols, w, h, **ch):
         lay = _channel("surface", **ch)
         lay["figure"].update(rows=1, cols=cols, width_in=w, height_in=h)
         return _build(lay, p11b)[0]["layout"]["scene"]
     wide, two, three = scene(1, 11, 7.5), scene(2, 14, 6.5), scene(3, 14.5, 5)
-    assert wide["aspectratio"] == dict(x=1.6, y=1.0, z=0.85) and "nticks" not in wide["xaxis"]
-    assert 1 > two["aspectratio"]["y"] > three["aspectratio"]["y"] >= 0.3
-    assert two["aspectratio"]["x"] / two["aspectratio"]["y"] == pytest.approx(1.6) and two["xaxis"]["nticks"] >= 3
+    assert wide["aspectratio"]["y"] > 1
+    assert wide["aspectratio"]["y"] > two["aspectratio"]["y"] > three["aspectratio"]["y"] >= 0.3
+    for sc in (wide, two, three):               # the proportions stay
+        r = sc["aspectratio"]
+        assert (r["x"] / r["y"], r["z"] / r["y"]) == pytest.approx((1.6, 0.85))
+    for a in ("xaxis", "yaxis", "zaxis"):       # as many numbers as fit
+        assert wide[a]["nticks"] > three[a]["nticks"] >= 3
     assert scene(2, 14, 6.5, colorbar=False)["aspectratio"]["y"] > two["aspectratio"]["y"]      # its room is used
     assert wide["camera"] == two["camera"] == three["camera"]
+
+
+def _drawn3d(axis):
+    """The size in px at which plotly.js 3.1 draws the numbers of a 3D axis: it scales them by size/12, then draws them at that size"""
+    return axis["tickfont"]["size"] ** 2 / 12
+
+
+def _scene_px(fig, sid="scene"):
+    """(width, height) in px of the rectangle of a 3D panel"""
+    L, m = fig["layout"], fig["layout"]["margin"]
+    d = L[sid]["domain"]
+    return ((d["x"][1] - d["x"][0]) * (L["width"] - m["l"] - m["r"]), (d["y"][1] - d["y"][0]) * (L["height"] - m["t"] - m["b"]))
+
+
+def _corners(fig, turn, sid="scene"):
+    """The 8 corners of the 3D box in px from the middle of its rectangle (right, up), as plotly.js draws them (gl-plot3d: 45 degrees
+    of view over the height, the box centred on 0 with the sides of aspectratio), with the camera turned about the vertical."""
+    sc, (_, h) = fig["layout"][sid], _scene_px(fig, sid)
+    vec = lambda k: np.array([sc["camera"].get(k, {}).get(a, 0.0) for a in "xyz"])
+    eye, look = vec("eye"), vec("center")
+    c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    eye = look + np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]]) @ (eye - look)
+    ahead = (look - eye) / np.linalg.norm(look - eye)
+    right = np.cross(ahead, [0, 0, 1])
+    right /= np.linalg.norm(right)
+    up = np.cross(right, ahead)
+    half = np.array([sc["aspectratio"][a] for a in "xyz"]) / 2
+    out = []
+    for signs in np.ndindex(2, 2, 2):
+        v = half * (2 * np.array(signs) - 1) - eye
+        out.append([v @ right, v @ up] / (v @ ahead) * h / 2 / math.tan(math.radians(22.5)))
+    return np.array(out)
+
+
+@pytest.mark.parametrize("view", ["surface", "stacked"])
+@pytest.mark.parametrize("title, bar, share", [("a title", True, 0.74), ("", True, 0.80), ("a title", False, 0.84), ("", False, 0.92)])
+def test_the_rectangle_of_a_3d_panel_fills_the_figure(p11b, view, title, bar, share):
+    """It was 45 % of a figure with one 3D panel: the margins kept room for the axis labels of 2D panels, the top axis included."""
+    lay = _channel(view, colorbar=bar)
+    lay["panels"][0]["title"] = title
+    L = _build(lay, p11b)[0]
+    w, h = _scene_px(L)
+    if view == "stacked" and bar:
+        share += 0.05                           # it has no colour bar
+    assert w * h / (L["layout"]["width"] * L["layout"]["height"]) > share
+
+
+@pytest.mark.parametrize("cols, w, h", [(1, 7.5, 5), (1, 10, 7), (1, 12.3, 6), (1, 6.3, 4.4), (1, 5, 8), (2, 14, 6.5), (3, 14.5, 5)])
+def test_the_3d_box_is_large_and_not_cut_at_any_turn(p11b, cols, w, h):
+    lay = _channel("surface")
+    lay["panels"][0]["title"] = "a title"
+    lay["figure"].update(cols=cols, width_in=w, height_in=h)
+    fig, _ = _build(lay, p11b)
+    W, H = _scene_px(fig)
+    P = np.array([_corners(fig, t) for t in range(0, 360, 5)])
+    room = min(W / 2 - np.abs(P[..., 0]).max(), H / 2 + P[..., 1].min())       # at the sides, and below: there the labels are
+    assert room > 40 and H / 2 - P[..., 1].max() > 0
+    # as large as it can be: the labels (18 and 42 px from the box, and their own height) are what stops it
+    assert min(W / 2 - np.abs(P[..., 0]).max(), H / 2 + P[..., 1].min(), H / 2 - P[..., 1].max() + 60) < 95
+
+
+def test_the_short_angle_axis_has_fewer_numbers(p11b):
+    """Seen in a larger box: "100 110 120 ... 170" ran into each other"""
+    sc = _build(_channel("surface"), p11b)[0]["layout"]["scene"]
+    assert sc["yaxis"]["nticks"] < sc["xaxis"]["nticks"] and sc["yaxis"]["nticks"] <= 5
+
+
+@pytest.mark.parametrize("name", sorted(pf.CAMERAS))
+@pytest.mark.parametrize("cols, w, h", [(1, 7.5, 5), (1, 5, 8), (1, 12.3, 6), (3, 14.5, 5)])
+def test_no_ready_view_cuts_the_3d_box(p11b, name, cols, w, h):
+    lay = _channel("surface", camera=name)
+    lay["figure"].update(cols=cols, width_in=w, height_in=h)
+    fig, _ = _build(lay, p11b)
+    (W, H), P = _scene_px(fig), _corners(fig, 0)
+    assert W / 2 - np.abs(P[:, 0]).max() > 60 and H / 2 + P[:, 1].min() > 45 and H / 2 - P[:, 1].max() > 0
+
+
+def test_the_3d_box_takes_most_of_a_usual_figure(p11b):
+    """25 % x 28 % of the figure before"""
+    lay = _channel("surface")
+    lay["panels"][0]["title"] = "a title"
+    fig, _ = _build(lay, p11b)
+    size = np.ptp(_corners(fig, 0), axis=0) / [fig["layout"]["width"], fig["layout"]["height"]]
+    assert size[0] > 0.5 and size[1] > 0.55
+
+
+def test_2d_panels_keep_the_room_of_their_labels_beside_a_3d_panel(p11b):
+    """Only a side of the figure with 3D panels alone gives up its margin"""
+    flat, _ = _one(p11b)
+    p2, p3 = flat["panels"][0], _channel("surface")["panels"][0]
+    def margin(*panels):
+        lay = {"runs": RUNS, "figure": {"rows": 1, "cols": 2, "width_in": 14}, "panels": [dict(p, col=c) for c, p in enumerate(panels)]}
+        return _build(lay, p11b)[0]["layout"]["margin"]
+    two, left, right, none = margin(p2, p2), margin(p2, p3), margin(p3, p2), margin(p3, p3)
+    assert all(left[k] == two[k] for k in "ltb") and (right["t"], right["b"]) == (two["t"], two["b"])
+    assert right["l"] < 12 < 60 < two["l"]
+    assert max(none["l"], none["r"], none["t"], none["b"]) < 12
 
 
 def test_grid_lines_on_the_surface(p11b):
@@ -1122,7 +1223,7 @@ def test_sizes_distances_and_lengths_of_3d_axes(p11b, view):
     fig, _ = _axes(lay, p11b, "axes3d", tick_size=9, title_size=11, tick_gap=6, title_gap=20, len_x=1.5, len_z=0.5)
     sc, b = fig["layout"]["scene"], base["layout"]["scene"]
     for k in ("xaxis", "yaxis", "zaxis"):
-        assert sc[k]["tickfont"]["size"] == pytest.approx(9 * PX) and sc[k]["title"]["font"]["size"] == pytest.approx(11 * PX)
+        assert _drawn3d(sc[k]) == pytest.approx(9 * PX) and sc[k]["title"]["font"]["size"] == pytest.approx(11 * PX)
     assert fig["layout"]["meta"]["az3d"] == pytest.approx({"tick": 6 * PX, "title": 20 * PX})
     r, r0 = sc["aspectratio"], b["aspectratio"]
     assert r["x"] / r["y"] == pytest.approx(1.5 * r0["x"] / r0["y"]) and r["z"] / r["y"] == pytest.approx(0.5 * r0["z"] / r0["y"])
@@ -1157,3 +1258,108 @@ def test_matplotlib_ignores_the_plotly_axis_settings(p11b):
     q["figure"]["plotly"] = {"axes2d": {"tick_size": 30, "title_gap": 40}}
     a, b = (render.render(copy.deepcopy(x), {"r1": p11b}.get, "png", dpi=50)[0] for x in (lay, q))
     assert a == b
+
+
+# ------------------------------------------------------------------ the note, turning, text sizes of the Plotly view (2026-12-26)
+@pytest.mark.parametrize("between", ["smooth", "linear"])
+def test_the_note_on_the_surface_can_be_left_out(p11b, between):
+    n = {}
+    for note in (None, True, False):
+        fig, meta = _build(_channel("surface", between=between, **({} if note is None else {"note": note})), p11b)
+        n[note] = len([a for a in fig["layout"].get("annotations", []) if "interpolation" in a["text"]])
+        assert not [w for w in meta["warnings"] if "no room for the caption" in w]
+    assert n == {None: 1, True: 1, False: 0}
+
+
+def test_a_note_that_is_off_is_not_missed_in_a_narrow_panel(p11b):
+    said = {}
+    for note in (True, False):
+        lay = _channel("surface", note=note)
+        lay["figure"].update(cols=8, width_in=6)
+        said[note] = [w for w in _build(lay, p11b)[1]["warnings"] if "no room for the caption" in w]
+    assert said[True] and not said[False]
+
+
+SPIN = {"on": True, "seconds": 20, "direction": "right", "mode": "swing", "swing": 45}
+
+
+@pytest.mark.parametrize("view", ["surface", "stacked"])
+def test_the_figure_says_how_a_panel_turns(p11b, view):
+    spin = lambda **C: _build(_channel(view, **C), p11b)[1]["panels"][0]["spin"]
+    assert spin() is None and spin(spin=dict(SPIN, on=False)) is None
+    assert spin(spin=SPIN) == {k: v for k, v in SPIN.items() if k != "on"}
+    assert spin(spin={"on": True}) == {"seconds": 30, "direction": "left", "mode": "turn", "swing": 30}
+
+
+@pytest.mark.parametrize("bad", [{"seconds": 0}, {"seconds": "fast"}, {"seconds": float("nan")}, {"direction": "</script>"}, {"mode": None}, {"swing": 400}, {"swing": True}])
+def test_unusable_turning_settings_warn_and_are_the_usual_ones(p11b, bad):
+    _, meta = _build(_channel("surface", spin=dict({"on": True}, **bad)), p11b)
+    assert meta["panels"][0]["spin"] == {"seconds": 30, "direction": "left", "mode": "turn", "swing": 30}
+    assert any("turning" in w and next(iter(bad)) in w for w in meta["warnings"])
+
+
+def test_turning_does_not_change_the_figure(p11b):
+    a, b = (_build(_channel("surface", spin=s), p11b)[0] for s in ({"on": False}, SPIN))
+    assert pf.to_json(a) == pf.to_json(b)
+
+
+def test_only_a_page_with_a_turning_panel_has_the_turning_script(p11b):
+    page = lambda view, **C: pf.to_html(_channel(view, **C), {"r1": p11b}.get)[0].decode()
+    on, off = page("surface", spin=SPIN), page("surface")
+    assert on.count("function spinScenes(") == 1 and '"seconds": 20' in on and "export function" not in on and "{plot_id}" not in on
+    assert "spinScenes" not in off and "spinScenes" not in page("heatmap", spin=SPIN)
+
+
+def test_plotly_can_have_its_own_text_sizes(p11b):
+    lay, _ = _one(p11b, title="t")
+    lay["figure"]["legend"] = {"mode": "panel", "fontsize": 14}
+    def sizes(**text):
+        q = copy.deepcopy(lay)
+        q["figure"]["plotly"] = {"text": text}
+        L = _build(q, p11b)[0]["layout"]
+        title = next(a for a in L["annotations"] if a["text"] == "t")
+        return [v / PX for v in (title["font"]["size"] / 1.2, L["xaxis"]["tickfont"]["size"], L["xaxis"]["title"]["font"]["size"], L["legend"]["font"]["size"])]
+    assert sizes() == pytest.approx([15, 12, 18, 14])                  # the sizes of the figure
+    assert sizes(font_size=10, tick_size=9, label_size=11.5, legend_size=8) == pytest.approx([10, 9, 11.5, 8])
+    assert sizes(tick_size=20) == pytest.approx([15, 20, 18, 14])      # only what was typed
+    assert sizes(font_size="big", tick_size=float("nan"), label_size=0, legend_size=True) == pytest.approx([15, 12, 18, 14])
+
+
+def test_the_3d_axes_follow_the_text_sizes_of_the_plotly_view(p11b):
+    lay = _channel("surface")
+    lay["figure"]["plotly"] = {"text": {"tick_size": 10, "label_size": 20}, "axes3d": {"title_size": 9}}
+    ax = _build(lay, p11b)[0]["layout"]["scene"]["xaxis"]
+    assert _drawn3d(ax) == pytest.approx(10 * PX) and ax["title"]["font"]["size"] == pytest.approx(9 * PX)      # "Axes" goes first
+
+
+def test_the_text_sizes_of_the_plotly_view_stay_out_of_matplotlib(p11b):
+    lay, _ = _one(p11b)
+    q = copy.deepcopy(lay)
+    q["figure"]["plotly"] = {"text": {"font_size": 30, "tick_size": 30, "label_size": 30, "legend_size": 30}}
+    a, b = (render.render(copy.deepcopy(x), {"r1": p11b}.get, "png", dpi=50)[0] for x in (lay, q))
+    assert a == b
+    ranges = [[_build(x, p11b)[0]["layout"][k]["range"] for k in ("xaxis", "yaxis")] for x in (lay, q)]
+    assert ranges[0] == ranges[1]                                      # and matplotlib's limits do not move
+
+
+def test_the_usual_distances_of_3d_axes_shrink_with_small_numbers(p11b):
+    """They are for numbers of 12 pt; at 6 pt they took most of a small panel"""
+    def gaps(tick, **own):
+        lay = _channel("surface")
+        lay["figure"].update(tick_size=tick, plotly={"axes3d": own})
+        fig = _build(lay, p11b)[0]
+        return fig["layout"].get("meta", {}).get("az3d"), fig["layout"]["scene"]["aspectratio"]["x"]
+    small, k = gaps(6)
+    assert small == pytest.approx({"tick": 13.5 / 2 * PX, "title": 31.5 / 2 * PX}) and k > gaps(12)[1]
+    assert gaps(12)[0] is None and gaps(20)[0] is None                       # the usual ones, which plotly.js has by itself
+    assert gaps(6, title_gap=40)[0] == pytest.approx({"tick": 13.5 / 2 * PX, "title": 40 * PX})
+
+
+@pytest.mark.parametrize("scale", [1.0, 0.4])
+@pytest.mark.parametrize("size", [8, 12, 16])
+def test_the_numbers_of_3d_axes_have_the_size_that_was_asked(p11b, size, scale):
+    """Asked for 16 pt, plotly.js drew them at 28 pt, and in a preview shrunk to the window at other proportions than in the file"""
+    lay = _channel("surface")
+    lay["figure"].update(tick_size=size)
+    fig = pf.build_plotly(lay, {"r1": p11b}.get, scale=scale)[0]
+    assert [_drawn3d(fig["layout"]["scene"][k]) for k in ("xaxis", "yaxis", "zaxis")] == pytest.approx([size * PX * scale] * 3)

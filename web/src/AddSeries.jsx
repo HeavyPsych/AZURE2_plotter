@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import GridSuggestions from "./GridSuggestions.jsx";
 import { useLocalStorage } from "./hooks.js";
+import { OtherRuns, useSameData } from "./RunFits.jsx";
 import { aroundCell, diffAngle, segmentTies, suggestGrids } from "./layout.js";
 import { Btn, Check, Row, Sel, fmt, useSort } from "./ui.jsx";
 
@@ -17,6 +18,7 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
   const [withBand, setWithBand] = useState(false);
   const [angleText, setAngleText] = useState(true);
   const [grow, setGrow] = useState(true);
+  const [also, setAlso] = useState([]);         // other runs whose fits to the same data go in too
 
   useEffect(() => { if (runId) loadSegs(runId); }, [runId, loadSegs]);
   const info = segs[runId];
@@ -35,6 +37,11 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
   const total = chosen.length ? chosen.length + aroundCell(layout, cell).flat().length : 0;
   const tests = (info?.extrap || []).filter((t) => pickedTests.includes(t.index));
   const kinds = { data: withData, fit: withFit, band: withBand };
+
+  const sets = (chosen.length ? chosen : rows).map((s) => ({ run: runId, segment: s.order, segment_key: s.segment_key }));
+  const same = useSameData(layout.runs, sets, runs.map((r) => r.id), runs.map((r) => r.status?.updated).join());
+  const more = { also: also.filter((id) => id !== runId), found: same.found };
+  const waits = more.also.length > 0 && !same.ready;
 
   if (!runs.length) return <div className="dialog"><p>Add a run in the Runs tab first.</p><Btn onClick={onClose}>Close</Btn></div>;
   return (
@@ -75,13 +82,16 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
               </tbody>
             </table>
           </div>
+          <OtherRuns runs={runs} runId={runId} sets={sets} same={same} value={also} onChange={setAlso} />
           {info.extrap?.length > 0 && (
             <div className="extraps">
               <b>Extrapolations (.extrap)</b>
-              {info.extrap.map((t) => (
-                <Check key={t.index} value={pickedTests.includes(t.index)} label={t.label + (t.band ? " (band available)" : "")}
-                  onChange={(v) => setPickedTests(v ? [...pickedTests, t.index] : pickedTests.filter((x) => x !== t.index))} />
-              ))}
+              <div className="levellist">
+                {info.extrap.map((t) => (
+                  <Check key={t.index} value={pickedTests.includes(t.index)} label={t.label + (t.band ? " (band available)" : "")}
+                    onChange={(v) => setPickedTests(v ? [...pickedTests, t.index] : pickedTests.filter((x) => x !== t.index))} />
+                ))}
+              </div>
             </div>
           )}
           <div className="addopts">
@@ -91,11 +101,11 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
             <Check value={withBand} onChange={setWithBand} label="band (.out.band)" />
           </div>
           <div className="addbtns">
-            <Btn kind="primary" disabled={!chosen.length && !tests.length}
-              onClick={() => onAdd(runId, chosen, tests, kinds)}>
+            <Btn kind="primary" disabled={(!chosen.length && !tests.length) || waits}
+              onClick={() => onAdd(runId, chosen, tests, kinds, more)}>
               Add {chosen.length + tests.length} to panel ({cell[0] + 1},{cell[1] + 1})
             </Btn>
-            <Btn disabled={chosen.length < 1} onClick={() => onFill(runId, chosen, kinds, { angleText, grow })}
+            <Btn disabled={chosen.length < 1 || waits} onClick={() => onFill(runId, chosen, kinds, { angleText, grow, ...more })}
               title="one segment per panel, row by row, starting at the selected cell">
               Fill grid: one per panel from ({cell[0] + 1},{cell[1] + 1})
             </Btn>
@@ -104,10 +114,10 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
           </div>
           {total > 1 && (
             <div className="sugbox">
-              <p className="hint">Or fill a grid that suits {total} panels. This also sets the figure size; panels already in the figure keep their order.</p>
+              <p className="hint">Or fill a grid that suits {total} panels. This also sets the figure size and the text sizes; panels already in the figure keep their order.</p>
               <GridSuggestions n={total} verb="Fill"
                 list={suggestGrids(total, layout.figure, layout.panels.some((p) => ["surface", "stacked"].includes(p.view)))}
-                onPick={(shape) => onFill(runId, chosen, kinds, { angleText, grow, shape })} />
+                onPick={(shape) => !waits && onFill(runId, chosen, kinds, { angleText, grow, shape, ...more })} />
             </div>
           )}
         </>

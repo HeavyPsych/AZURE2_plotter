@@ -3,7 +3,7 @@
 [Back to the README](../README.md)
 
 The switch **matplotlib | Plotly** above the figure changes the preview from the publication figure to an interactive one.
-Both are drawn from the same settings, and both open on the same axis limits. PDF files always come from matplotlib.
+Both are drawn from the same settings, and both open on the same axis limits.
 
 ## Work with the figure
 
@@ -11,7 +11,21 @@ Both are drawn from the same settings, and both open on the same axis limits. PD
 - **Drag** to zoom, and double-click to go back. **Keep this zoom** makes the zoomed ranges the limits of the panels.
 - **Click** a legend entry to hide or show that series. Click a panel to edit it.
 - The **Figure** controls add the hover mode, spike lines, a range slider (grids with one row) and a transparent background.
-- **Export** has **Interactive HTML**, one file that opens in any browser without internet, and PNG and SVG.
+
+## Save the figure
+
+**Export** saves the figure as you see it, with the choices described in the [user guide](user-guide.md#export).
+
+- **HTML** is the interactive figure in one file. It opens in any browser without internet.
+- **PDF and SVG** have sharp lines and letters. A 3D plot inside them is a picture, at the DPI you choose, up to 384.
+- **The PDF** has its fonts inside, so it looks the same on every computer. The browser makes it, and a 3D figure can take some seconds.
+- **The legend file** has as many columns as you set under **Legend**. A figure without named series, such as a heat map alone, has none.
+- An angle slider is saved at its first angle, except in HTML.
+
+## Text sizes
+
+**Text sizes** and the text size of the **Legend** belong to the view on screen. In the Plotly view an empty box follows matplotlib and shows
+its size in grey. Type a number to give Plotly its own; the matplotlib figure does not change. **all as in matplotlib** empties the boxes.
 
 ## Size and distance of the axes
 
@@ -20,7 +34,7 @@ kinds that are in the figure are shown. An empty box means the usual value, show
 
 | Setting | Meaning |
 |---|---|
-| **Text size** | Of the numbers and of the axis titles, in points. Usual: the sizes under **Text sizes** (0.8 times for 3D titles) |
+| **Text size** | Of the numbers and of the axis titles, in points. Usual: the Plotly sizes under **Text sizes** (0.8 times for 3D titles) |
 | **Distance** | From the plot to the numbers, and from the numbers to the title, in points |
 | **3D axis length** | Of the energy, angle and height axes. 1 is the usual length |
 
@@ -63,7 +77,8 @@ Limits:
 
 ### Between the angles
 
-**Between the angles, the surface is an interpolation, not an R-matrix calculation.** The figure says so. **Between angles** chooses how:
+**Between the angles, the surface is an interpolation, not an R-matrix calculation.** The figure says so. Untick **note on the figure** to
+leave that line out, and say it in the caption instead. **Between angles** chooses how:
 
 - **smooth** (the default): at each energy, a cubic spline in θ_c.m. through the extrapolated curves, or a curve that does not
   overshoot (PCHIP) where a fit without extrapolation takes part. It stays inside the angles covered.
@@ -93,9 +108,23 @@ lines, the rows of the heat map sit at the mean angle, and a warning appears whe
   - **distance:** smaller is closer.
 - **Keep this camera** stores the view in the figure, so that a reload, a saved layout and the command line use it.
 - **Camera** in the panel editor offers four ready views.
+- **Size, height** below it sets the size of the plot and how high you look from. At 100% and the usual height, the plot fills its panel
+  and stays inside it all the way round. From much higher, corners can be cut while it turns: use a smaller size.
 
 In a narrow panel the 3D box is drawn smaller, so that its axis titles are not cut. Seen from above in a low panel, the title of
 the vertical axis is left out, with a note.
+
+### Let it turn by itself
+
+Tick **Turn by itself** in the panel editor:
+
+- **How:** all around, or back and forth over an angle that you choose.
+- **Seconds per turn** and **direction** set the speed and the side.
+- It turns at the size and height of the view on screen. Change them with **Size, height**, the wheel or by dragging: it waits while you hold it and
+  goes on from there.
+- It skips a few degrees at each quarter turn, where Plotly would put an axis title at the far corner.
+- **Pause** is above the figure. The figure also waits while another tab of the app is open.
+- The exported **HTML** turns too and has a button to pause. The other formats show one still view.
 
 ## Extrapolated curves
 

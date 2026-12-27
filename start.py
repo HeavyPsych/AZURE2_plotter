@@ -101,7 +101,8 @@ def build_page(why):
     print(f"Building the page: {why}", flush=True)
     npm, web = shutil.which("npm"), os.path.join(HERE, "web")
     steps = [["run", "build"]]
-    if not os.path.isdir(os.path.join(web, "node_modules")):
+    installed = os.path.join(web, "node_modules", ".package-lock.json")          # npm writes it when it installs
+    if not os.path.exists(installed) or os.path.getmtime(installed) < os.path.getmtime(os.path.join(web, "package.json")):
         steps.insert(0, ["install", "--no-audit", "--no-fund"])
     for step in steps:
         if subprocess.run([npm, *step], cwd=web).returncode != 0:

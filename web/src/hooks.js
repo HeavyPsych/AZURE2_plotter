@@ -29,6 +29,29 @@ export function useHistory(initial, coalesceMs = 700) {
   return { value: state.present, set, reset, undo, redo, canUndo: state.past.length > 0, canRedo: state.future.length > 0 };
 }
 
+// Whether this media query is true now.
+export function useMedia(query) {
+  const [on, setOn] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const m = matchMedia(query), f = () => setOn(m.matches);
+    f();
+    m.addEventListener("change", f);
+    return () => m.removeEventListener("change", f);
+  }, [query]);
+  return on;
+}
+
+// Whether the window has the focus. What moves by itself stops without it: a fit on the same computer needs the processor.
+export function useInUse() {
+  const [used, setUsed] = useState(() => document.hasFocus());
+  useEffect(() => {
+    const on = () => setUsed(true), off = () => setUsed(false);
+    window.addEventListener("focus", on); window.addEventListener("blur", off);
+    return () => { window.removeEventListener("focus", on); window.removeEventListener("blur", off); };
+  }, []);
+  return used;
+}
+
 // Calls fn now and every `ms` while `active`.
 export function usePoll(fn, ms, active = true, deps = []) {
   const saved = useRef(fn);

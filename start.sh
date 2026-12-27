@@ -148,7 +148,8 @@ build_web() {
     return
   fi
   echo "Building the page (web/dist): $(build_problem)…"
-  ( cd "$HERE/web" && { [ -d node_modules ] || npm install --no-audit --no-fund; } && npm run build ) >>"$LOG" 2>&1 \
+  # npm writes .package-lock.json when it installs: older than package.json, or not there, means packages are missing
+  ( cd "$HERE/web" && { [ ! package.json -nt node_modules/.package-lock.json ] || npm install --no-audit --no-fund; } && npm run build ) >>"$LOG" 2>&1 \
     || { say "Building the page failed; see $LOG"; exit 1; }
   # put the new files on disk now, so a crash just after the build cannot leave them empty
   sync -f "$HERE/web/dist/index.html" 2>/dev/null || sync

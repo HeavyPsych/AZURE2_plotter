@@ -11,7 +11,7 @@ import pytest
 
 import start
 
-from .test_start_sh import DAMAGE, DAMAGE_IDS, HERE, health, tree  # noqa: F401  (tree is a fixture)
+from .test_start_sh import CASES, DAMAGE, DAMAGE_IDS, HERE, app, health, npm, tree  # noqa: F401  (app, npm and tree are fixtures)
 
 
 def test_good_build_is_up_to_date(tree):
@@ -132,3 +132,12 @@ def test_the_port(monkeypatch):
         assert start.find_port() == (base, {"folder": start.HERE, "pid": 1})
         monkeypatch.setattr(start, "health", lambda p: {"folder": "/another/copy", "pid": 1} if p == base else None)
         assert start.find_port()[0] > base
+
+
+@CASES
+def test_new_packages_are_installed_before_the_build(app, npm, monkeypatch, installed, want):
+    said = npm(installed)
+    monkeypatch.setenv("PATH", app["env"]["PATH"])
+    monkeypatch.setattr(start, "HERE", str(app["tree"]))
+    start.build_page("web/src/main.jsx is newer than the build")
+    assert said.read_text().split() == want

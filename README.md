@@ -5,23 +5,26 @@
 AZURE2 Plotter is a local web app that turns [AZURE2](https://azure.nd.edu) R-matrix runs into publication figures, fit
 tables and level schemes. You point it at an AZURE2 output folder and work in the browser. Everything stays on your computer.
 
+It was made because every small change to a figure meant editing Python code and running it again, and because AZURE2 writes the widths of the levels to a text file, without their sum and without Wigner factors. The aim is less time on plots and more on the physics.
+
 ## What it does
 
 | Tab | What you get |
 |---|---|
 | **Runs** | A list of your AZURE2 runs, each with its level scheme |
-| **Figure** | Cross sections and S-factors with data, fits and extrapolations, in any grid of panels, as PDF, PNG or SVG |
-| **Figure**, Plotly view | The same figure made interactive, plus 3D surfaces, heat maps and an angle slider, as HTML, PNG or SVG |
+| **Figure** | Cross sections and S-factors with data, fits and extrapolations, in any grid of panels, as PDF, PNG or SVG. The fits of several runs to the same data go into the whole grid at once |
+| **Figure**, Plotly view | The same figure made interactive, plus 3D surfaces, heat maps and an angle slider, as HTML, PDF, PNG or SVG |
 | **Results** | χ² per channel and data set, level parameters with their Wigner factors (values above 1 are marked), fit progress, and a comparison of two runs |
 | **Spectrum** | The level scheme of the compound nucleus with its outgoing channels, as PDF, SVG, PNG, JPG or CSV |
 | **MCMC** | The chain of an AZURE2 MCMC run: whether it has converged, traces, likelihoods, posteriors, correlations, and comparisons with other chains or with the normal fit |
 | **LaTeX** | Tables of partial widths, of reduced widths with Wigner factors, and of data sets, as `.tex` with a PDF preview |
+| **About** | Why the app was made, what AZURE2 is for, how to help, and the BibTeX entry of the AZURE2 paper |
 
 The page has a dark and a light look. The switch is at the top right.
 
 ## Why use it
 
-- **The preview is the figure.** The file you export is the matplotlib figure you see, not a redrawing of it.
+- **The preview is the figure.** The file you export is the figure you see, in matplotlib as in Plotly.
 - **Figures can be rebuilt.** A figure is saved as one JSON file. After a new fit, one command redraws it.
 - **Your runs are safe.** The app only reads AZURE2 files. It never runs AZURE2 and never edits a deck (`.azr`).
 - **The numbers are AZURE2's own.** Cross sections and S-factors come straight from its output columns.
@@ -79,7 +82,7 @@ To start it from the application menu instead, see [Start from the application m
 1. In **Runs**, type the **Output folder** of a run, click **Find decks**, choose the deck and click **Add run**.
 2. In **Figure**, click a cell of the grid on the left, then **+ Add** in the panel editor on the right.
 3. Tick the data sets you want and add them to the panel. **Fill grid** makes one panel per data set instead.
-4. Under **Export** on the left, choose the formats and click **Download**.
+4. Under **Export** on the left, choose the formats and click **Download**. Several files come in one zip.
 
 ## Documentation
 
@@ -95,12 +98,13 @@ To start it from the application menu instead, see [Start from the application m
 - **A problem with this app:** open an [issue](https://github.com/DrivenByBluesDemons/AZURE2_plotter/issues). Include what you did, the
   message you saw, your system, and the output of `python start.py --check`. If you use `./start.sh`, add the last lines of
   `state/server.log`. They can contain folder names from your computer, so read them before you post them.
-- **A question about AZURE2 itself:** see the [AZURE2 website](https://azure.nd.edu) or the [AZURE2 repository](https://github.com/AZURE2DEV/AZURE2).
+- **A question about AZURE2 itself:** see the [AZURE2 website](https://azure.nd.edu) its [documentation](https://azure2dev.github.io/AZURE2/),
+  or the [AZURE2 repository](https://github.com/AZURE2DEV/AZURE2).
 
 ## Maintainer and contributions
 
-[DrivenByBluesDemons](https://github.com/DrivenByBluesDemons) maintains this project. To propose a change, open a pull request.
-[Development](docs/development.md) explains how to run the app from its sources and how to run the tests.
+[DrivenByBluesDemons](https://github.com/DrivenByBluesDemons) maintains this project. You may use, change and share the app under the
+[GNU General Public License, version 3](LICENSE). To help improve it, see [Propose a change](docs/development.md#propose-a-change).
 
 AZURE2 is a separate program. If you publish results obtained with it, cite its paper:
 R. E. Azuma *et al.*, Phys. Rev. C **81**, 045805 (2010), [doi:10.1103/PhysRevC.81.045805](https://doi.org/10.1103/PhysRevC.81.045805).

@@ -157,7 +157,7 @@ function Fresh({ id, children }) {
 }
 
 // run, scheme: the selected run and its levels, which App reads
-export default function RunsTab({ runs, run, scheme, onSelect, loaded, refresh, onLevels, onSpectrum }) {
+export default function RunsTab({ runs, run, scheme, onSelect, loaded, refresh, onLevels, onSpectrum, onAbout }) {
   const nuc = compound(scheme.pairs);
   if (!loaded) return <div className="page"><p className="hint">Reading the run list…</p></div>;
   return (
@@ -165,6 +165,7 @@ export default function RunsTab({ runs, run, scheme, onSelect, loaded, refresh, 
       <div className={"runs-page" + (runs.length ? "" : " empty")}>
         <div className="runs-col">
           <h1>{runs.length ? "Runs" : "Add your first run"}</h1>
+          {!runs.length && <p className="hint">New here? <button className="link" onClick={onAbout}>What this app is for</button></p>}
           {runs.map((r) => <RunItem key={r.id} r={r} on={r.id === run?.id} select={() => onSelect(r.id)} refresh={refresh} />)}
           <AddRun refresh={refresh} first={!runs.length} onAdded={onSelect} />
         </div>

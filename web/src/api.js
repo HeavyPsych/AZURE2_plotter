@@ -44,6 +44,8 @@ export async function getJSON(url, opts = {}) {
   return (await handle(await fetch(url, opts), opts.method || "GET", url)).json();
 }
 
+export const getBuffer = async (url) => (await handle(await fetch(url), "GET", url)).arrayBuffer();
+
 export async function sendJSON(url, body, method = "POST", opts = {}) {
   const res = await fetch(url, {
     method,
@@ -60,7 +62,8 @@ export async function postBlob(url, body) {
   const res = await sendJSON(url, body);
   const cd = res.headers.get("Content-Disposition") || "";
   const full = cd.match(/filename\*=UTF-8''([^;]+)/), plain = cd.match(/filename="([^"]+)"/);     // the first keeps α and é
-  return { blob: await res.blob(), filename: full ? decodeURIComponent(full[1]) : plain ? plain[1] : "download" };
+  const warnings = JSON.parse(decodeURIComponent(res.headers.get("X-Warnings") || "[]"));
+  return { blob: await res.blob(), warnings, filename: full ? decodeURIComponent(full[1]) : plain ? plain[1] : "download" };
 }
 
 export function downloadBlob(blob, filename) {

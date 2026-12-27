@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+import matplotlib
 import plotly
 
 import codehash
@@ -35,9 +36,9 @@ import mcmc_api
 # server when they differ, and the page says so.
 CODE = codehash.code_hash()
 
-from azplot import chain_fig, latex, outputs, physics, plotly_fig, render, scheme, style
+from azplot import chain_fig, chain_look, latex, outputs, physics, plotly_fig, render, scheme, style
 from azplot.azr import find_decks_for_output
-from azplot.export import export_layout
+from azplot.export import BOTH, export_layout, figure_files, layout_file
 from azplot.run import Run, pair_levels
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -152,6 +153,7 @@ def meta():
                 linestyles=style.LINESTYLES, frames=list(physics.FRAMES),
                 defaults=dict(figure=render.DEFAULT_FIGURE, panel=render.DEFAULT_PANEL,
                               series=render.DEFAULT_SERIES, scheme=scheme.DEFAULT, mcmc=chain_fig.DEFAULT),
+                mcmc_look=chain_look.for_page(),
                 xs_units=list(render.XS_UNITS), s_units=list(render.S_UNITS),
                 width_units=list(latex.WIDTH_UNITS), plotly_version=plotly.__version__,
                 views=render.VIEWS,
@@ -250,6 +252,28 @@ def run_segments(run_id: str):
         s.pop("path", None)
     pairs = [r.pair_info(k) for k in sorted(r.deck.pairs)]
     return dict(segments=segs, problems=problems, extrap=r.extrap_blocks(), pairs=pairs, spec=spec)
+
+
+@app.post("/api/same-data")
+def same_data(body: dict = Body(...)):
+    """sets: [{run, segment, segment_key}], others: [run id, ...], runs: those of the layout. For each other run, the data set that is
+    the same one as each of `sets`, or null (render.same_set). A run or a set that is gone has none."""
+    try:
+        sets, others, runs = body["sets"], body["others"], body.get("runs") or {}
+        if not all(isinstance(x, list) for x in (sets, others)) or not all(isinstance(x, dict) for x in (runs, *sets)):
+            raise ValueError("sets and others must be lists, and each set an object")
+        get, seen = layout_getter(dict(runs=runs)), {}
+
+        def find(i):                             # each run once: its folder may be on a slow disk
+            if i not in seen:
+                r = get(i)
+                seen[i] = (r, r.segments()[0]) if r else None
+            return seen[i]
+        orders = [find(q.get("run")) and render.resolve_segment(find(q["run"])[0], q, find(q["run"])[1]) for q in sets]
+        return dict(found={i: [render.same_set(find(q["run"])[0], n, find(i)[0], find(q["run"])[1], find(i)[1]) if n and find(i) else None
+                               for q, n in zip(sets, orders)] for i in others})
+    except Exception as e:
+        _err(e)
 
 
 @app.get("/api/runs/{run_id}/results")
@@ -356,16 +380,7 @@ def preview(body: dict = Body(...)):
     return dict(info, image=base64.b64encode(png).decode(), dpi=dpi, seq=seq)
 
 
-MIME = {"pdf": "application/pdf", "png": "image/png", "svg": "image/svg+xml", "html": "text/html"}
-
-
-def _figure_bytes(layout, get, fmt, dpi, quantity_override, name):
-    """One exported figure: html is the interactive Plotly page, the other formats are matplotlib."""
-    if fmt == "html":
-        return plotly_fig.to_html(layout, get, quantity_override, title=name)[0]
-    if fmt not in MIME:
-        raise ValueError(f"unknown format {fmt!r}")
-    return render.render(layout, get, fmt, dpi=dpi, quantity_override=quantity_override)[0]
+MIME = {"pdf": "application/pdf", "png": "image/png", "svg": "image/svg+xml", "html": "text/html", "zip": "application/zip"}
 
 
 _plotly_seq = {}   # page id -> newest Plotly sequence number seen from that page
@@ -406,36 +421,73 @@ def plotly_js():
                         headers={"Cache-Control": "public, max-age=604800"})
 
 
+# the letters of the PDF of the Plotly view (web/src/plotlyFiles.js): STIX as in the figure, DejaVu Sans for what it lacks
+PDF_FONTS = ("STIXGeneral.ttf", "STIXGeneralItalic.ttf", "STIXGeneralBol.ttf", "STIXGeneralBolIta.ttf", "DejaVuSans.ttf")
+
+
+@app.get("/api/fonts/{name}")
+def font(name: str):
+    if name not in PDF_FONTS:
+        raise HTTPException(404, f"no font {name!r} here")
+    return FileResponse(os.path.join(matplotlib.get_data_path(), "fonts", "ttf", name), media_type="font/ttf",
+                        headers={"Cache-Control": "public, max-age=604800"})
+
+
 def _attachment(name):
     """Headers of a download. A header holds only Latin-1, so a name such as α0 also goes percent-encoded (RFC 6266)."""
     plain = re.sub(r"[^\w.-]+", "_", name, flags=re.ASCII)
     return {"Content-Disposition": f"attachment; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(name, safe='')}"}
 
 
+STARTS = {"pdf": b"%PDF-", "png": b"\x89PNG\r\n\x1a\n", "svg": b"<svg"}
+
+
+def _pictures(items):
+    """The pictures of the Plotly view that the page drew, as figure_files takes them. None without any: matplotlib draws.
+    Part and format come from fixed lists, so the page cannot name a file, and the data must begin as its format does."""
+    if items is None:
+        return None
+    if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+        raise ValueError("pictures must be a list of {part, format, data}")
+    out = {}
+    for i in items:
+        part, fmt = i.get("part"), i.get("format")
+        if part not in ("", "legend", *(p for p, _ in BOTH)) or fmt not in STARTS:
+            raise ValueError(f"unknown picture {part!r}, {fmt!r}")
+        data = base64.b64decode(str(i.get("data") or ""), validate=True)
+        if not data.startswith(STARTS[fmt]):
+            raise ValueError(f"the page sent a {fmt} that is not one")
+        out[part, fmt] = data
+    return out
+
+
+def _export_request(body):
+    """What /api/export and /api/export/save have in common: file name, formats, dpi, both, legend, pictures"""
+    return dict(name=re.sub(r"[^\w.-]+", "_", str(body.get("name") or "figure")),
+                formats=body["formats"] if "formats" in body else [body.get("format", "pdf")], dpi=float(body.get("dpi", 300)),
+                both=bool(body.get("both")), legend=bool(body.get("legend")), pictures=_pictures(body.get("pictures")))
+
+
 @app.post("/api/export")
 def export(body: dict = Body(...)):
+    """The files asked for: one alone as it is, more in one zip with the layout. Warnings go in the header X-Warnings."""
     try:                       # a malformed request is the caller's error (400), not a server error (500)
-        layout = _layout_of(body)
-        fmt = str(body.get("format", "pdf"))
-        dpi = float(body.get("dpi", 300))
-        name = re.sub(r"[^\w.-]+", "_", str(body.get("name") or "figure"))
-        get = layout_getter(layout)
-    except (KeyError, TypeError, ValueError) as e:
-        _err(e)
-    try:
-        if body.get("both"):
-            buf = io.BytesIO()
-            with zipfile.ZipFile(buf, "w") as z:
-                for suffix, q in (("cross_section", "xs"), ("s_factor", "S")):
-                    data = _figure_bytes(layout, get, fmt, dpi, q, f"{name}_{suffix}")
-                    z.writestr(f"{name}_{suffix}.{fmt}", data)
-                z.writestr(f"{name}.layout.json", json.dumps(render.normalize(layout), indent=1))
-            return Response(buf.getvalue(), media_type="application/zip",
-                            headers=_attachment(f"{name}.zip"))
-        data = _figure_bytes(layout, get, fmt, dpi, body.get("quantity_override"), name)
+        layout, ask = _layout_of(body), _export_request(body)
+        files, warnings = figure_files(layout, layout_getter(layout), quantity_override=body.get("quantity_override"), **ask)
+        if len(files) == 1:
+            (name, data), = files
+        else:
+            name, buf = f"{ask['name']}.zip", io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+                for f in (*files, layout_file(layout, ask["name"])):
+                    z.writestr(*f)
+            data = buf.getvalue()
     except Exception as e:
         _err(e)
-    return Response(data, media_type=MIME[fmt], headers=_attachment(f"{name}.{fmt}"))
+    head = _attachment(name)
+    if warnings:               # a header holds only Latin-1, and not much
+        head["X-Warnings"] = urllib.parse.quote(json.dumps([w[:300] for w in warnings[:10]]))
+    return Response(data, media_type=MIME[name.rsplit(".", 1)[1]], headers=head)
 
 
 @app.post("/api/export/save")
@@ -443,11 +495,8 @@ def export_save(body: dict = Body(...)):
     folder = os.path.abspath(os.path.expanduser(body.get("folder", "").strip()))
     if not body.get("folder"):
         raise HTTPException(400, "folder is required")
-    name = re.sub(r"[^\w.-]+", "_", body.get("name") or "figure")
     try:
-        written, warnings = export_layout(body["layout"], folder, name, body.get("formats") or ["pdf"],
-                                          float(body.get("dpi", 300)), bool(body.get("both")),
-                                          bool(body.get("legend")))
+        written, warnings = export_layout(_layout_of(body), folder, **_export_request(body))
     except Exception as e:
         _err(e)
     return dict(written=written, warnings=warnings)

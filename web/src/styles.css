@@ -200,7 +200,7 @@ input[type="color"] { width: 26px; height: 20px; padding: 0; border: 1px solid v
 .slab { background: var(--sheet); padding: 16px 24px; margin: 0; }
 .slab > :is(.tbl, p, h2):first-child { margin-top: 0; }
 .slab > :is(.tbl, p):last-child { margin-bottom: 0; }
-section.slab > p { width: 0; min-width: 100%; }          /* the table sets the width, not the text */
+section.slab:has(> :not(p)) > p { width: 0; min-width: 100%; }          /* the table sets the width, not the text; a slab of text alone is as wide as its text */
 .toolbar.slab { width: fit-content; padding: 10px 12px; margin-bottom: 18px; }
 .note.slab { max-width: min(1000px, 100vw - 58px); }
 /* room at the left for the atom of the background, given up first when the window is too narrow for the tables */
@@ -262,6 +262,9 @@ section.slab > p { width: 0; min-width: 100%; }          /* the table sets the w
 .cap-t { font-size: 11px; line-height: 1.2; color: var(--dim); white-space: nowrap; }
 .row-ctl:has(> .cap) { align-items: flex-end; }
 .row:has(.cap) > .row-label { align-self: flex-end; padding-bottom: 4px; }
+.row.wide { flex-direction: column; align-items: stretch; gap: 2px; }
+.row.wide > .row-label { width: auto; align-self: flex-start; padding-bottom: 0; }
+.row.wide > .row-ctl { gap: 5px 12px; }
 .preview { display: flex; flex-direction: column; }
 .preview-bar { display: flex; gap: 6px 14px; align-items: center; min-height: 26px; flex-wrap: wrap; padding: 2px 0 10px; }
 /* the readout keeps its own line, so moving the cursor never shifts the figure */
@@ -322,21 +325,45 @@ section.slab > p { width: 0; min-width: 100%; }          /* the table sets the w
 .mcmc-tab .slab .hint, .mcmc-tab .slab p { max-width: 86ch; }
 .mcmc-tab .slabs > .slab { max-width: 100%; overflow-x: auto; }
 .mcmc-tab .slabs.under { margin-top: 18px; }
-/* its tables grow with the window too, but less than those of the Results tab: they have more rows */
-.mcmc-tab .center .tbl { --cell: clamp(15px, 1.1vw, 18px); font-size: calc(var(--cell) * .9); }
+/* everything at the right is there to be read: text and tables are as large as the numbers in its pictures and in the Spectrum (12 pt at 110 dpi) */
+.mcmc-tab > .center { font-size: 18px; }
+.mcmc-tab > .center :is(.warnlist, .error pre) { font-size: inherit; }
+.mcmc-tab > .center .tag { font-size: 16px; }
+.mcmc-tab > .center h2 { font-size: 24px; }
+.mcmc-tab .center .tbl { --cell: 18px; font-size: calc(var(--cell) * .9); }
 .mcmc-tab .center .tbl td { font-size: var(--cell); }
-.mcmc-tab .center .tbl :is(th:not(.sortable), td, .th-btn) { padding: .22em .8em .22em .5em; }
-.mcmc-tab .preview-bar .mini { align-items: center; font-size: 13px; }
+.mcmc-tab .center .tbl :is(th:not(.sortable), td, .th-btn) { padding: .22em .55em .22em .5em; }
+.mcmc-tab .center .tbl.sticky td:first-child { white-space: nowrap; }          /* a name stays on one line */
+/* the buttons are as large as in the other tabs */
+.mcmc-tab > .center :is(.seg, .btn, .mini) { font-size: 13px; }
+.mcmc-tab > .center .mini { align-items: center; }
+/* the panel at the right: how the figures look */
+.mcmc-tab.with-look { grid-template-columns: 384px minmax(0, 1fr) 340px; --beside: 712px; }
+.mcmc-tab > .right .row-label { width: 88px; }
+.look-kind { padding: 0 0 12px; }
+.look-list { list-style: none; margin: 4px 0; padding: 0; }
+.look-item { border-bottom: 1px solid var(--grid); }
+.look-item > .pick { min-height: 27px; }
+.look-item .link { white-space: nowrap; }
+.look-name { min-width: 0; overflow-wrap: anywhere; }
+.look-item .pick .look-name.phys { white-space: normal; }
+.look-more { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 4px 0 10px 18px; }
+.look-more > .row { align-self: stretch; margin: 0; }
+.mcmc-tab .look-more .row-label { width: 44px; }
+.look-caps { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.swatch.many { background: linear-gradient(90deg, #fff, #56b4e9, #0072b2); }
 .verdict.bad { color: var(--bad); } .verdict.care { color: var(--warn); } .verdict.ok { color: var(--good); }
 .checks, .advice { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 7px; }
-.checks li { display: grid; grid-template-columns: 62px minmax(0, 72ch); align-items: baseline; gap: 10px; }
+.checks li { display: grid; grid-template-columns: 4.8em minmax(0, 72ch); align-items: baseline; gap: 10px; }
 .checks .tag { text-align: center; }
 .advice { list-style: disc; padding-left: 18px; }
 .advice li { max-width: 80ch; }
 .swatch { display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px; }
-.corr { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); gap: 0 18px; align-items: start; }
+/* side by side only where both figures (9 in at 110 dpi) fit in full: a figure that is shrunk has small letters */
+.corr { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 990px), 1fr)); gap: 18px; align-items: start; }
 .corr > div { min-width: 0; }
-.corr .slab { margin-top: 12px; }
+.corr .slab { margin-top: 18px; width: fit-content; max-width: 100%; }
+.pair-plot { scroll-margin: 18px 0; }                    /* clear of the shadow of the top bar */
 .pairs td:first-child { white-space: normal; }
 .pairs button { text-align: left; text-decoration: none; }
 .pairs button span { display: block; white-space: nowrap; }
@@ -345,7 +372,7 @@ section.slab > p { width: 0; min-width: 100%; }          /* the table sets the w
 .pairs tr.on td { background: color-mix(in srgb, currentColor 14%, transparent); }
 .pairs tr.on button { font-weight: 700; }
 .tbl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 8px 0; }
-.tbl-bar .mini { align-items: center; font-size: 13px; }
+.tbl-bar .mini { align-items: center; font-size: inherit; }
 .ival { white-space: nowrap; }
 .pm { display: inline-grid; vertical-align: middle; line-height: 1.05; margin-left: 3px; font-size: .78em; }
 .pm :is(sup, sub) { font-size: inherit; line-height: inherit; vertical-align: baseline; position: static; }
@@ -386,6 +413,71 @@ textarea.tex:only-child { max-width: 1000px; }
 textarea.tex:placeholder-shown { flex: 0 1 660px; min-height: 0; height: 150px; white-space: pre-wrap; }
 iframe.pdf { flex: 1; min-width: 0; min-height: 74vh; border: 1px solid var(--edge); background: #fff; }
 
+/* ---- About: the floors of one building, from the left edge of the window. In a wide window each reaches --step further right than the one
+   above; the last two are as wide as the window. --in is the left edge of everything in them */
+.spane.page > .spane-body > .spane-content:has(> .about) { padding: 0; }
+.about { --in: clamp(20px, 2.6vw, 52px); --step: 0px; --col: 284px; display: flow-root; font-size: 15.5px; line-height: 1.55; }
+@media (min-width: 1560px) { .about { --step: calc((100vw - 1400px) / 5); } }
+.about h1 { margin: 0; padding: 44px var(--in) 22px; }
+@media (max-width: 1559px) { .about h1 { padding-bottom: 4.8vw; } }          /* room for the reaction (brutalist.css, --strip) */
+.about h1 span { display: block; width: fit-content; white-space: nowrap; }
+.about .floor { padding: 34px var(--in) 38px; margin-right: calc(var(--k, 0) * var(--step)); position: relative; }
+.about section.floor:nth-of-type(1) { --k: 5; z-index: 5; }
+.about section.floor:nth-of-type(2) { --k: 4; z-index: 4; }
+.about section.floor:nth-of-type(3) { --k: 3; z-index: 3; }
+.about section.floor:nth-of-type(4) { --k: 2; z-index: 2; }
+.about section.floor:nth-of-type(5) { --k: 1; z-index: 1; }
+.about :is(p, ul) { margin: 0 0 12px; max-width: 68ch; text-wrap: pretty; }
+.about .floor :is(p, ul, ol, table, .btns):last-child { margin-bottom: 0; }
+.about h2 { margin: 0 0 14px; }
+.about .lead { font-size: 21px; line-height: 1.4; max-width: 68ch; margin-bottom: 26px; }
+.about .small { font-size: 13.5px; max-width: none; }
+.about .cols { display: grid; grid-template-columns: var(--col) minmax(0, 1fr) minmax(0, 1fr); gap: 14px 52px; }
+.about .cols > :is(ol, ul) { grid-column: 2 / -1; }
+.about .halves { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 52px; }
+.about ul { list-style: none; padding: 0; max-width: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 40px; }
+.about .links { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.about .link { padding: 0; }
+.about .whole { white-space: nowrap; }
+.about .btns { align-items: center; margin: 22px 0 16px; }
+.about a.btn { text-decoration: none; }
+.about pre { overflow-x: auto; background: var(--paper); padding: 10px 12px; margin: 12px 0 0; }
+
+.about table { border-collapse: collapse; text-align: left; }
+.about .changes { align-self: start; width: 100%; line-height: 1.35; }
+.about .changes :is(th, td) { width: 58%; vertical-align: top; padding: 9px 0; border-top: 1px solid var(--line); }
+.about .changes :is(th, td):first-child { width: 42%; padding-right: 22px; color: var(--dim); }
+.about .changes th { border: 0; padding: 0 0 8px; line-height: 1; }
+
+/* the file, sunk into the first floor, and on its rows what the app adds */
+.about .added { width: 100%; background: var(--paper); margin-bottom: 14px; }
+.about .added :is(th, td) { padding: 0 24px 0 0; vertical-align: baseline; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.about .added :is(th, td):first-child { padding-left: 22px; width: 100%; }
+.about .added :is(th, td):not(:first-child) { text-align: right; }
+.about .added thead tr:first-child th { padding-top: 16px; line-height: 1.1; }
+.about .added thead tr:last-child > * { padding-bottom: 8px; font-size: 13px; font-weight: 500; color: var(--dim); }
+.about .added tbody td:first-child { font: 12.5px / 25px ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace; white-space: pre; color: var(--dim); }
+.about .added tbody td { height: 25px; }
+/* a line above it, as under any column that is added up */
+.about .added .sum td { height: 38px; vertical-align: top; }
+.about .added .sum td:not(:first-child) { background: linear-gradient(var(--edge), var(--edge)) right 24px top / calc(100% - 24px) 1px no-repeat; padding-top: 3px; }
+.about .added b { display: inline-block; min-width: 52px; padding: 0 8px; margin-right: -8px; }
+
+/* files are sunk into the floor, programs stand on it, and an arrow leads from each to the next */
+.about .path { list-style: none; display: flex; gap: 34px; margin: 0; padding: 0; }
+.about .path li { flex: 1 1 0; min-width: 0; position: relative; padding: 14px 16px; display: flex; flex-direction: column; justify-content: center; line-height: 1.3; }
+.about .path li + li::before { content: ""; position: absolute; left: -25px; top: calc(50% - 8px); border: 8px solid transparent; border-left: 14px solid var(--edge); border-right: 0; }
+
+@media (max-width: 1360px) { .about .added .part2 { display: none; } }
+@media (max-width: 1060px) { .about .added .part1 { display: none; } }
+@media (max-width: 760px) {          /* smaller, so that what the app adds stays in view */
+  .about .added :is(th, td) { padding-right: 12px; }
+  .about .added :is(th, td):first-child { padding-left: 12px; }
+  .about .added tbody td:first-child { font-size: 10px; }
+  .about .added .sum td:not(:first-child) { background-position: right 12px top; background-size: calc(100% - 12px) 1px; }
+}
+@media (max-width: 580px) { .about .added { display: block; overflow-x: auto; } }
+@media (max-width: 1400px) { .about .cols { --col: 176px; column-gap: 36px; } }
 @media (max-width: 1350px) {
   .figure-tab { grid-template-columns: 310px minmax(0, 1fr) 350px; }
   .figure-tab .row-label { width: 88px; }
@@ -401,6 +493,11 @@ iframe.pdf { flex: 1; min-width: 0; min-height: 74vh; border: 1px solid var(--ed
 }
 /* narrow windows: the panes stack, the figure first, and each keeps its own scrolling */
 @media (max-width: 980px) {
+  .about :is(.cols, .halves, ul) { grid-template-columns: minmax(0, 1fr); }
+  .about .cols > * { grid-column: 1 !important; }
+  .about .changes { margin-top: 10px; }
+  .about .path { flex-direction: column; gap: 30px; }
+  .about .path li + li::before { left: 24px; top: -22px; border: 8px solid transparent; border-top: 14px solid var(--edge); border-bottom: 0; }
   .topbar { flex-wrap: wrap; gap: 4px 12px; padding: 8px 12px 0; }
   .topbar nav { gap: 2px; }
   .tab { min-width: 58px; }
@@ -408,14 +505,26 @@ iframe.pdf { flex: 1; min-width: 0; min-height: 74vh; border: 1px solid var(--ed
   .scheme-col { position: static; }
   .figure-tab, .latex-tab { grid-template-columns: minmax(0, 1fr); grid-template-rows: 62vh 80vh 80vh; overflow: auto; }
   .latex-tab { grid-template-rows: 70vh 90vh; }
+  .mcmc-tab.with-look { grid-template-columns: minmax(0, 1fr); grid-template-rows: 70vh 90vh 90vh; }
   .figure-tab > .center { order: -1; }
-  .figure-tab > .left, .latex-tab > .left, .figure-tab > .right { border-top: 1px solid var(--line); }
+  .figure-tab > .left, .latex-tab > :is(.left, .right), .figure-tab > .right { border-top: 1px solid var(--line); }
   .latex-split { flex-direction: column; }
   .spane.page > .spane-body > .spane-content { padding: 16px 28px 24px 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .caret { transition: none; } }
 
 /* suggested grid shapes (Size and grid, Add series) */
+/* the runs whose fits are drawn (RunFits.jsx) */
+.otherruns { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; }
+.runfit { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.runfit input { margin: 0; flex: none; }
+.runfit svg { flex: none; }
+.runfit-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.runfit .dim { flex: none; }
+.runfit-box { margin: 5px 0; }
+.runfit-look { margin: 2px 0 8px 10px; padding-left: 10px; border-left: 2px solid var(--edge); }
+.runfit-look .row-label { width: 52px; }
+.runfit-box > .hint { margin: 2px 0 6px 20px; }
 .gridsugs { display: flex; flex-direction: column; gap: 4px; margin: 2px 0 8px; }
 .gridsug { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--paper); cursor: pointer; text-align: left; font: inherit; }
 .gridsug:hover { border-color: var(--ink); }

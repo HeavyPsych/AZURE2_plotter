@@ -216,55 +216,197 @@ export function sortSeries(series, segs, palette) {
   return [...groups.values()].sort((a, b) => cmp(a.angle, b.angle) || a.i - b.i).flatMap((g) => g.list);
 }
 
+// ---- the fits of several runs on the same data
+// Nothing about it is stored in the layout: all is read from the series. A run that fitted the same file at another angle or height
+// brings its own points, hollow. `found`: found[run][setId(set)] is the segment of that run with the same data, or null
+// (POST /api/same-data: { segment, segment_key, same, why }). `names`: the names of the runs.
+export const FIT_LABEL = "R-matrix fit";
+const RUN_COLORS = ["#000000", "#0072B2", "#009E73", "#CC79A7", "#D55E00", "#56B4E9", "#E69F00"];
+const RUN_LINES = ["-", "--", "-.", ":"];
+const ofSet = (s) => ["data", "fit"].includes(s.kind) || (s.kind === "band" && s.test == null);
+export const setId = ({ run, segment, segment_key: k }) => JSON.stringify([run, ...(k
+  ? [k.file, k.entrance ?? 0, k.exit ?? 0, k.angle ?? 0, k.occurrence ?? 0, ...(k.twins ? [k.emin, k.emax] : [])] : [segment])]);
+const isHollow = (p, s) => s.kind === "data" && s.mfc === "none"
+  && p.series.some((t) => t.kind === "data" && t.run !== s.run && t.mfc !== "none" && t.segment_key?.file === s.segment_key?.file);
+const points = (p) => p.series.filter((s) => s.kind === "data" && !isHollow(p, s));
+const manySets = (p) => points(p).length > 1;           // there the colours are those of the data sets
+const inPanels = (layout, f) => ({ ...layout, panels: layout.panels.map(f) });
+
+// Every data set drawn in the figure, once: [{ run, segment, segment_key }]
+export const dataSets = (layout) => [...new Map(layout.panels.flatMap((p) => p.series.filter(ofSet))
+  .map((s) => [setId(s), { run: s.run, segment: s.segment, segment_key: s.segment_key }])).values()];
+
+// The runs whose fits are drawn, in order of appearance, with their look; color null: only in panels where colour tells the data sets
+export function runFits(layout) {
+  const out = new Map();
+  layout.panels.forEach((p) => p.series.filter((s) => s.kind === "fit").forEach((s, _, all) => {
+    const f = out.get(s.run) || { run: s.run, panels: 0, color: null, ls: s.ls, lw: s.lw, label: s.label };
+    if (all.find((t) => t.run === s.run) === s) f.panels += 1;
+    if (f.color === null && !manySets(p)) f.color = s.color;
+    out.set(s.run, f);
+  }));
+  return [...out.values()];
+}
+
+// "R-matrix fit" says enough for one run; with a second one each has its name. A name that was typed is left alone.
+function nameFits(layout, names) {
+  const ids = runFits(layout).map((f) => f.run), one = ids.length < 2;
+  const label = (s) => (one && s.label === names[s.run] ? FIT_LABEL : !one && s.label === FIT_LABEL ? names[s.run] || s.label : s.label);
+  return inPanels(layout, (p) => (p.series.some((s) => s.kind === "fit" && label(s) !== s.label)
+    ? { ...p, series: p.series.map((s) => (s.kind === "fit" ? { ...s, label: label(s) } : s)) } : p));
+}
+
+const hollowLabel = (name) => `data as in ${name}`;
+// The points of a run's fits where those in the panel are others: after the fit, hollow and in its colour
+function withPoints(meta, p, run, found) {
+  const drawn = (f) => p.series.some((d) => {
+    if (d.kind !== "data") return false;
+    const m = found[run]?.[setId(d)];
+    return setId(d) === setId(f) || (m?.same && setId({ run, ...m }) === setId(f));
+  });
+  const lost = p.series.filter((s) => s.kind === "fit" && s.run === run && points(p).some((d) => d.segment_key?.file === s.segment_key?.file) && !drawn(s));
+  if (!lost.length) return p;
+  return { ...p, series: p.series.flatMap((s) => (!lost.includes(s) ? [s] : [s, newSeries(meta, {
+    run, kind: "data", segment: s.segment, segment_key: s.segment_key, color: s.color, mec: s.color, mfc: "none", in_legend: s.in_legend !== false || s === lost[0],
+    marker: points(p).find((d) => d.segment_key?.file === s.segment_key?.file).marker, label: hollowLabel(s.label) })])) };
+}
+
+// The fits of a run in every panel that shows data it was fitted to (of the panels for which only(p) holds)
+export function addRunFits(meta, layout, run, found, names, only = () => true) {
+  const fits = runFits(layout), has = fits.find((f) => f.run === run);
+  const used = new Set(layout.panels.filter((p) => !manySets(p)).flatMap((p) => p.series.map((s) => (s.color || "").toLowerCase())));
+  const look = { ls: RUN_LINES.find((l) => !fits.some((f) => f.ls === l)) || RUN_LINES[fits.length % RUN_LINES.length], lw: 2, label: names[run] || run, ...has };
+  look.color = has?.color || RUN_COLORS.find((c) => !used.has(c.toLowerCase())) || RUN_COLORS[fits.length % RUN_COLORS.length];
+  return nameFits(inPanels(layout, (p) => {
+    if (!only(p)) return p;
+    const have = new Set(p.series.filter((s) => s.kind === "fit" && s.run === run).map(setId)), many = manySets(p), add = [];
+    p.series.filter((s) => ofSet(s) && !isHollow(p, s)).forEach((s) => {
+      const m = s.run === run ? s : found[run]?.[setId(s)];
+      if (!m || have.has(setId({ ...m, run }))) return;
+      have.add(setId({ ...m, run }));
+      const alike = p.series.filter((t) => ofSet(t) && setId(t) === setId(s) && t.color);
+      add.push(newSeries(meta, { run, kind: "fit", segment: m.segment, segment_key: m.segment_key, label: look.label, ls: look.ls, lw: look.lw,
+        color: many ? alike[0]?.color || look.color : look.color, in_legend: !many || !add.length }));
+    });
+    return add.length ? withPoints(meta, { ...p, series: [...p.series, ...add] }, run, found) : p;
+  }), names);
+}
+
+// Takes them away, with the hollow points that came with them. The points that a panel is built on stay.
+export function removeRunFits(meta, layout, run, found, names) {
+  return nameFits(inPanels(layout, (p) => {
+    const series = p.series.filter((s) => s.run !== run || !(["fit", "band"].includes(s.kind) && ofSet(s)) && !isHollow(p, s));
+    if (series.length === p.series.length) return p;
+    // another run may have relied on those points
+    return [...new Set(series.map((s) => s.run))].reduce((q, r) => withPoints(meta, q, r, found), { ...p, series });
+  }), names);
+}
+
+// In how many of the panels with data sets (`of`) the run has fitted the same data, and in which of them its points are others
+export function panelsFor(layout, run, found) {
+  const all = layout.panels.filter((p) => p.series.some(ofSet)), other = [];
+  const n = all.filter((p) => {
+    const match = (s) => (s.run === run ? { same: true } : found[run]?.[setId(s)]);
+    const bad = points(p).map(match).find((m) => m && !m.same);        // against the points that are drawn, not the fits of a third run
+    if (bad) other.push({ row: p.row, col: p.col, why: bad.why });
+    return p.series.some((s) => ofSet(s) && match(s));
+  }).length;
+  return { n, of: all.length, other };
+}
+
+// patch: color, ls, lw, label. For every fit of the run; where colour tells the data sets, it stays.
+export function styleRunFits(layout, run, patch) {
+  const { color, ...rest } = patch;
+  return inPanels(layout, (p) => {
+    if (!p.series.some((s) => s.run === run)) return p;
+    const c = color !== undefined && !manySets(p) ? { color } : {};
+    return { ...p, series: p.series.map((s) => {
+      if (s.run !== run) return s;
+      if (s.kind === "fit") return { ...s, ...rest, ...c };
+      if (s.kind === "band" && s.test == null) return { ...s, ...c };
+      return isHollow(p, s) ? { ...s, ...c, ...(c.color ? { mec: c.color } : {}), ...(rest.label ? { label: hollowLabel(rest.label) } : {}) } : s;
+    }) };
+  });
+}
+
+// One legend for a grid that shows several runs: the same entries would stand in every panel. The points in the new panels are named
+// after their authors and year, who(series), or "data" if they are not known: once in the legend, other authors with another marker.
+export function oneLegend(meta, layout, isNew, who = () => null) {
+  const F = layout.figure;
+  if (F.legend.mode !== "panel") return layout;
+  const name = (s) => who(s) || "data", all = [...new Set(layout.panels.filter(isNew).flatMap((p) => points(p).map(name)))];
+  const marker = (s) => (all.length > 1 ? { marker: meta.markers[all.indexOf(name(s)) % meta.markers.length] } : {});
+  const own = (p, s) => points(p).find((d) => d.segment_key?.file === s.segment_key?.file) || s;       // of hollow points: those they stand beside
+  const out = inPanels(layout, (p) => (isNew(p) ? { ...p, series: p.series.map((s) => (s.kind !== "data" ? s
+    : isHollow(p, s) ? { ...s, ...marker(own(p, s)) } : { ...s, label: name(s), ...marker(s) })) } : p));
+  const labels = [...new Set(out.panels.flatMap((p) => p.series.filter((s) => s.in_legend !== false && s.label).map((s) => s.label)))];
+  const wide = (Math.max(0, ...labels.map((l) => l.length)) * 0.5 * F.legend.fontsize) / 72 + 0.7;       // as in legendsTooWide
+  return { ...out, figure: { ...F, legend: { ...F.legend, mode: "figure", ncol: Math.max(1, Math.min(labels.length, Math.floor(F.width_in / wide))) } } };
+}
+
 // ---- grid shapes
 const hasContent = (p) => p.series.length > 0 || (p.view && p.view !== "2d");
 const readingOrder = (L, a, b) => (inGrid(L, b) - inGrid(L, a)) || a.row - b.row || a.col - b.col;
 // Panels that hold something, in reading order; those outside the grid (not drawn now) come last.
 export const filledPanels = (L) => L.panels.filter(hasContent).sort((a, b) => readingOrder(L, a, b));
 
-// Shapes for n panels, one for each use: a portrait page, a 16:9 slide, a square, and one row or column for a few
-// panels. Few empty cells and panels near their natural shape win. Sizes are in inches: a plot area that suits the
-// number of columns, plus the room its labels take (less when the axes are shared).
+// Where a figure goes: its width and largest height in inches, and the sizes the axis numbers may have there, in points, best first.
+// A page has 16 cm of text width; half a page leaves room for text below; a slide of 13.3 x 7.5 in keeps its own title.
+// The figure is made in its true size, so the text is as large on paper as the boxes say.
+const PLACES = {
+  "a full page": { w: 6.3, h: 9, pts: [10, 9, 8, 7] },
+  "half a page": { w: 6.3, h: 4.4, pts: [10, 9, 8, 7] },
+  "a slide": { w: 12.3, h: 6, pts: [16, 14, 12, 11] },
+  "a large sheet": { w: 10.2, h: 15, pts: [10, 9, 8, 7] },        // A3, for more panels than a page can hold
+};
+
+// Shapes for n panels, one for each place. The text is as large as the panels allow; then large panels near their natural
+// shape and few empty cells win.
 export function suggestGrids(n, F, threeD = false) {
   if (!(n >= 2)) return [];
-  const shape = threeD ? 1.15 : 1.3;
-  const side = F.sharey && F.sharey !== "none" ? 0.3 : 0.95;
-  const above = F.sharex && F.sharex !== "none" ? 0.35 : 1.15;
-  const half = (v) => Math.round(v * 2) / 2;
-  const figure = (rows, cols, want) => {
-    const w = threeD ? (cols <= 2 ? 5 : 4) : cols <= 2 ? 4.4 : cols === 3 ? 3.7 : cols === 4 ? 3.1 : 2.6;
-    const W = cols * (w + side) + 0.6;
-    const h = (r) => rows * (w / r + above) + 0.3;
-    let r = shape;                                  // bend the panels a little towards the wanted proportions
-    if (want) for (let k = 0; k < 40 && Math.abs(Math.log(W / h(r) / want)) > 0.02; k++) {
-      const next = Math.min(shape * 1.3, Math.max(shape * 0.8, W / h(r) < want ? r * 1.02 : r / 1.02));
-      if (next === r) break;
-      r = next;
+  const shape = threeD ? 1.15 : 1.3, half = (v) => Math.round(v * 2) / 2;
+  const shared = (k) => F[k] && F[k] !== "none";
+  const fit = (place, rows, cols, pt) => {
+    const { w, h } = PLACES[place], label = half(pt * 1.2), line = (1.6 * (pt + label)) / 72;      // axis numbers and their title
+    // the room of the labels: a 3D panel has them inside its rectangle; the others at the left, below, and above for the second energy axis
+    const side = threeD ? 0.08 : 0.1 + (3.2 * pt + 1.6 * label) / 72, own = shared("sharey") && !threeD ? side + 0.1 * (cols - 1) : side * cols;
+    const below = threeD ? 0.08 * rows : (shared("sharex") ? 1 : rows) * line + (F.top_labels === "top_row" ? 1 : rows) * line + 0.06 * rows;
+    const pw = (w - own - 0.1) / cols, ph = Math.min((h - below - 0.1) / rows, pw / shape);
+    if (pw <= 0 || ph <= 0) return null;
+    // in 3D: the labels at both sides and the colour bar (_box_scale and _cb_width in azplot/plotly_fig.py), then the plot
+    const labels = 2 * (3.75 * Math.min(pt, 12) + 1.44 * label) + 5 * pt + 12;
+    return { place, rows, cols, pt, label, pw, ph, height: rows * ph + below + 0.1, empty: rows * cols - n,
+      fits: pw * 72 >= (threeD ? labels + 8.8 * pt : 8.5 * pt) && ph * 72 >= (threeD ? 14 : 5) * pt };
+  };
+  const worth = (g) => Math.log(g.pw * g.ph) + 1.5 * Math.log(g.pt) - 0.7 * Math.abs(Math.log(g.pw / g.ph / shape)) - (1.5 * g.empty) / n;
+  // the best grid for a place, of those with a given number of rows or columns; `any`: also if its panels are too small
+  const best = (place, only = () => true, any = false) => {
+    const all = [];
+    for (let cols = 1; cols <= n; cols++) {
+      const rows = Math.ceil(n / cols);
+      if (Math.ceil(n / rows) !== cols || !only(rows, cols)) continue;                              // no column to spare
+      const tries = PLACES[place].pts.map((pt) => fit(place, rows, cols, pt)).filter(Boolean);
+      const g = tries.find((t) => t.fits) || (any ? tries[tries.length - 1] : null);
+      if (g) all.push(g);
     }
-    return { width_in: half(W), height_in: half(h(r)) };
+    return all.sort((a, b) => worth(b) - worth(a))[0] || null;
   };
-  const all = [];
-  for (let cols = 1; cols <= n; cols++) {
-    const rows = Math.ceil(n / cols);
-    if (Math.ceil(n / rows) === cols) all.push({ rows, cols, empty: rows * cols - n });       // no column to spare
-  }
   const out = [];
-  const add = (g, use, want) => {
-    if (!g || out.some((o) => o.rows === g.rows && o.cols === g.cols)) return;
-    const size = figure(g.rows, g.cols, want);
-    // the axis numbers once the figure is scaled to where it goes: a 16 cm wide text block, or a 13.3 in wide slide
-    const slide = use === "for a slide";
-    const pt = Math.round((F.tick_size || 12) * (slide ? 13.33 : 16 / 2.54) / size.width_in * 10) / 10;
-    out.push({ ...g, use, ...size, numbers: `numbers ${pt} pt on a ${slide ? "slide" : "16 cm wide page"}` });
+  const add = (g, use) => {
+    if (!g) return;
+    const width_in = PLACES[g.place].w, height_in = Math.min(PLACES[g.place].h, Math.round(g.height * 10) / 10);
+    if (out.some((o) => o.rows === g.rows && o.cols === g.cols && o.width_in === width_in && Math.abs(o.height_in - height_in) < 0.3)) return;
+    out.push({ rows: g.rows, cols: g.cols, empty: g.empty, use, width_in, height_in, numbers: `numbers ${g.pt} pt`,
+      text: { font_size: half(g.pt * 1.1), tick_size: g.pt, label_size: g.label, legend_size: g.pt } });
   };
-  const best = (want) => {
-    const cost = (g) => { const f = figure(g.rows, g.cols, want); return Math.abs(Math.log(f.width_in / f.height_in / want)) + 1.5 * g.empty / n; };
-    return all.reduce((a, b) => (cost(b) < cost(a) ? b : a));
-  };
-  add(best(0.75), "for a page", 0.75);
-  add(best(16 / 9), "for a slide", 16 / 9);
-  add(best(1), "square", 1);
-  if (n <= 4) { add({ rows: 1, cols: n, empty: 0 }, "one row"); add({ rows: n, cols: 1, empty: 0 }, "one column"); }
+  add(best("a full page"), "a full page");
+  add(best("half a page"), "half a page");
+  add(best("a slide"), "a slide");
+  if (n <= 4) {
+    add(best("half a page", (r) => r === 1), "one row");
+    add(best("a full page", (r, c) => c === 1), "one column");
+  }
+  if (!out.length) add(best("a large sheet", undefined, true), "a large sheet");
   return out.slice(0, 4);
 }
 
@@ -278,14 +420,32 @@ export function legendsTooWide(L) {
   return chars * 0.5 * F.legend.fontsize / 72 + 0.7 > F.width_in / F.cols - 1;
 }
 
-// Give the figure a suggested shape and put these panels in it, row by row. Returns the layout.
+// Give the figure a suggested shape and its text sizes, and put these panels in it, row by row. Returns the layout. Both previews
+// get these sizes: those typed for the Plotly view alone are emptied, or the text would not be as large there as it says.
 export function applyGrid(layout, g, panels = filledPanels(layout)) {
+  const F = layout.figure, { legend_size, ...sizes } = g.text;
+  const plotly = { ...(F.plotly || {}) };
+  delete plotly.text;
+  ["axes2d", "axes3d"].forEach((k) => { if (plotly[k]) plotly[k] = { ...plotly[k], tick_size: null, title_size: null }; });
   return {
     ...layout,
-    figure: { ...layout.figure, rows: g.rows, cols: g.cols, width_in: g.width_in, height_in: g.height_in },
+    figure: { ...F, rows: g.rows, cols: g.cols, width_in: g.width_in, height_in: g.height_in, ...sizes, legend: { ...F.legend, fontsize: legend_size }, plotly },
     panels: panels.map((p, k) => ({ ...p, row: Math.floor(k / g.cols), col: k % g.cols })),
   };
 }
+
+// The layout as the server needs it for the Plotly view: how a 3D panel turns by itself is not in the figure, so a change
+// of its speed must not build the figure again
+export const withoutSpin = (layout) => ({ ...layout, panels: (layout.panels || []).map((p) => {
+  if (!p.channel?.spin) return p;
+  const { spin, ...channel } = p.channel;
+  return { ...p, channel };
+}) });
+
+// The panels that turn by themselves, for spinScenes: [[scene id, settings], ...]. drawn: the panels of the figure on screen.
+export const turningPanels = (layout, drawn) => (drawn || []).filter((q) => q.scene)
+  .map((q) => [q.scene, (layout.panels || []).findLast((p) => p.row === q.row && p.col === q.col)?.channel?.spin])
+  .filter(([, spin]) => spin?.on === true);
 
 // The panels that stay when a filled grid starts at `cell`: [before it, after it] in reading order.
 export function aroundCell(L, [row, col]) {

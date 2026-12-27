@@ -95,7 +95,34 @@ def test_export_both_and_legend(p11b, tmp_path):
     lay = _layout(p11b, n=3)
     paths, _ = export_layout(lay, str(tmp_path), "g", formats=("pdf",), dpi=100, both=True, legend=True)
     names = sorted(os.path.basename(p) for p in paths)
-    assert names == ["g.layout.json", "g_cross_section.pdf", "g_legend.png", "g_s_factor.pdf"]
+    assert names == ["g.layout.json", "g_cross_section.pdf", "g_legend.pdf", "g_s_factor.pdf"]
+
+
+def test_the_legend_is_a_file_in_every_ticked_format(p11b, tmp_path):
+    lay = _layout(p11b, n=2)
+    for formats, want in ((("pdf", "svg", "html"), {"pdf": b"%PDF", "svg": b"<?xml"}), (("html",), {"png": b"\x89PNG"})):
+        out = tmp_path / formats[0]
+        export_layout(lay, str(out), "g", formats=formats, dpi=60, legend=True)
+        assert {p.suffix[1:]: p.read_bytes()[:len(want.get(p.suffix[1:], b""))] for p in out.glob("g_legend.*")} == want
+
+
+def test_zip_folder_and_command_line_give_the_same_files(p11b, tmp_path):
+    import zipfile
+    from fastapi.testclient import TestClient
+    import server
+    from azplot import export
+    lay = _layout(p11b, n=2)
+    ask = {"layout": lay, "name": "g", "formats": ["pdf", "svg", "png", "html"], "dpi": 50, "both": True, "legend": True}
+    c = TestClient(server.app, raise_server_exceptions=False)
+    with zipfile.ZipFile(io.BytesIO(c.post("/api/export", json=ask).content)) as z:
+        packed = {n: z.read(n) for n in z.namelist()}
+    assert len(packed) == 2 * 4 + 3 + 1
+    assert all(packed[f"g_cross_section.{f}"] != packed[f"g_s_factor.{f}"] for f in ask["formats"])
+    assert c.post("/api/export/save", json={**ask, "folder": str(tmp_path / "saved")}).status_code == 200
+    (tmp_path / "g.json").write_text(json.dumps(lay), encoding="utf-8")
+    assert export.main([str(tmp_path / "g.json"), "--formats", "pdf,svg,png,html", "--dpi", "50", "--both", "--legend", "--out", str(tmp_path / "cli")]) == 0
+    for folder in ("saved", "cli"):
+        assert {p.name: p.read_bytes() for p in (tmp_path / folder).iterdir()} == packed, folder
 
 
 def test_segment_key_survives_reordering(p11b):

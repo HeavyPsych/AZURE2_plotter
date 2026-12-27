@@ -47,6 +47,8 @@ DEFAULT_FIGURE = {
     "legend": {"mode": "panel", "loc": "best", "ncol": 1, "fontsize": 14, "frameon": True},
     # used only by the Plotly view (azplot/plotly_fig.py); matplotlib ignores them
     "plotly": {"hovermode": "closest", "spikes": True, "rangeslider": False, "background": "white",
+               # its own text sizes, pt (null: those above, legend_size: that of the legend)
+               "text": {"font_size": None, "tick_size": None, "label_size": None, "legend_size": None},
                # numbers and titles of the axes, pt (null: the font sizes above, the usual gaps); lengths: x times the usual
                "axes2d": {"tick_size": None, "title_size": None, "tick_gap": None, "title_gap": None},
                "axes3d": {"tick_size": None, "title_size": None, "tick_gap": None, "title_gap": None,
@@ -89,6 +91,10 @@ DEFAULT_PANEL = {
                 "curves": True,           # surface view: the curves of the angles, drawn on the surface
                 "grid": True,             # surface view: thin lines at round energies and angles, on the surface
                 "grid_color": "#ffffff",  # light by default, to stay apart from the black curves
+                "note": True,             # surface view: the line that says it is interpolated between the angles
+                # 3D views, in the page and in the HTML file: turn by itself. seconds: one full turn, or once there and back
+                # direction: left | right, mode: turn | swing (back and forth, by +- swing degrees)
+                "spin": {"on": False, "seconds": 30, "direction": "left", "mode": "turn", "swing": 30},
                 "hidden": []},            # segment_keys of the data sets that are not shown
     "series": [],
 }
@@ -132,9 +138,9 @@ def normalize(layout):
 
 
 # ------------------------------------------------------------------ series resolution
-def resolve_segment(run, series):
-    """Global active order of the series' segment; prefers the stable segment_key."""
-    segs, _ = run.segments()
+def resolve_segment(run, series, segs=None):
+    """Global active order of the series' segment; prefers the stable segment_key. segs: run.segments()[0], if known"""
+    segs = run.segments()[0] if segs is None else segs
     key = series.get("segment_key")
     if key:
         hits = [s for s in segs if s["file"] == key.get("file") and s["exit"] == key.get("exit")
@@ -152,14 +158,73 @@ def resolve_segment(run, series):
     return None
 
 
-def segment_key(run, order):
-    segs, _ = run.segments()
+def segment_key(run, order, segs=None):
+    segs = run.segments()[0] if segs is None else segs
     s = segs[order - 1]
     same = [t for t in segs if (t["file"], t["exit"], t["angle"], t["entrance"]) ==
             (s["file"], s["exit"], s["angle"], s["entrance"])]
     return dict(file=s["file"], exit=s["exit"], angle=s["angle"], entrance=s["entrance"],
                 occurrence=[t["order"] for t in same].index(order), emin=s["emin_lab"], emax=s["emax_lab"],
                 **(dict(twins=True) if len(same) > 1 else {}))
+
+
+def _same_pair(a, b):
+    """Two pairs (Run.pair_info) of different decks, which may number them differently: the same nuclei and excited state (0.05 MeV)"""
+    nuclei = lambda p: (p.get("z1"), p.get("z2"), round(p.get("m1", 0)), round(p.get("m2", 0)), p.get("gamma"))
+    return nuclei(a) == nuclei(b) and abs(a.get("e2", 0) - b.get("e2", 0)) < 0.05
+
+
+def _points_apart(a, b):
+    """How the points of one data set differ between two runs, or None: the runs may scale them differently (fitted norms), or read
+    the file in another frame. a, b: blocks (column 0: E c.m., column 5: the data)."""
+    a, b = (a, b) if len(a) <= len(b) else (b, a)
+    near = np.abs(b[:, 0] - a[:, 0, None]) <= 1e-4 * np.maximum(1.0, np.abs(a[:, 0, None]))       # one or a few points more: compare the rest
+    paired = near.any(axis=1)
+    if paired.mean() < 0.9:
+        return "its points are at other energies"
+    size = np.maximum(np.abs(a[:, 5, None]), np.abs(b[:, 5]))
+    off = np.where(near, np.abs(b[:, 5] - a[:, 5, None]) / np.where(size > 0, size, 1.0), np.inf).min(axis=1)[paired].max()
+    return f"its points differ by up to {100 * off:.0f} %" if off > 0.01 else None
+
+
+def same_set(run, order, other, mine=None, theirs=None):
+    """The data set of run `other` that is the same one as segment `order` of `run`: dict(segment, segment_key, angle, same, why),
+    or None. The same file, reaction and angle; of a file cut into energy ranges, the same range. If the other deck gives this file
+    another angle, it counts only when both decks use the file once in this reaction. same: both runs have the same points, so one
+    set of points serves the fits of both; otherwise `why` says what differs. mine, theirs: the segments()[0] of the runs, if known"""
+    mine = run.segments()[0] if mine is None else mine
+    every = theirs = other.segments()[0] if theirs is None else theirs
+    s = mine[order - 1]
+    pairs = [run.pair_info(s[k]) for k in ("entrance", "exit")]
+    kind = observable(s["isdiff"])
+    alike = lambda r, segs: [t for t in segs if t["file"] == s["file"] and observable(t["isdiff"]) == kind
+                             and all(_same_pair(p, r.pair_info(t[k])) for p, k in zip(pairs, ("entrance", "exit")))]
+    mine, theirs = alike(run, mine), alike(other, theirs)
+    at_angle = lambda t: kind == "xs_int" or (t["isdiff"] == s["isdiff"] and abs(t["angle"] - s["angle"]) < 1e-6)
+    hits, twins = [t for t in theirs if at_angle(t)], [t for t in mine if at_angle(t)]
+    turned = not hits
+    if turned:
+        hits, twins = theirs, mine
+    if len(hits) != 1 or len(twins) != 1:
+        window = lambda t: (t["emin_lab"], t["emax_lab"])
+        hits = [] if turned else [t for t in hits if window(t) == window(s)]
+        twins = [t for t in twins if window(t) == window(s)]
+        if not hits:
+            return None
+        hits = [hits[min(twins.index(s), len(hits) - 1)]]
+    t = hits[0]
+    a, b = run.block(order)[0], other.block(t["order"])[0]
+    if b is None or b.shape[1] < 9:
+        return None                              # no fit to draw
+    why = []
+    if turned:
+        frame = lambda x: f"{x['angle']:g}°" + (" c.m." if x["isdiff"] in (4, 7, 8) else "")
+        why.append(f"{frame(t)} in its deck, not {frame(s)}")
+    apart = _points_apart(a, b) if a is not None and a.shape[1] >= 9 else None
+    if apart:
+        why.append(apart)
+    return dict(segment=t["order"], segment_key=segment_key(other, t["order"], every), angle=None if kind == "xs_int" else t["angle"],
+                same=not why, why="; ".join(why) or None)
 
 
 _MATHTEXT = MathTextParser("path")
@@ -522,6 +587,62 @@ def with_extraps(lay, get_run, channel_views=False):
     return out + notes.lines()
 
 
+def one_per_source(lay, get_run):
+    """Data of the same authors and year stand once in a legend, as "M. Munch et al. (2020)", and each run once: on a normalised layout,
+    in place (not part of normalize(), whose result is saved), after with_extraps. Only names that the app gave are replaced.
+    Sets of one source that look different in one panel keep their entries: there the look tells the angles."""
+    mode, segs = lay["figure"]["legend"]["mode"], {}
+    if mode not in ("panel", "figure"):
+        return
+
+    def segment(s):
+        run = get_run(s["run"])
+        if run is None:
+            return None
+        if s["run"] not in segs:
+            segs[s["run"]] = run.segments()[0]
+        order = resolve_segment(run, s, segs[s["run"]])
+        return segs[s["run"]][order - 1] if order else None
+
+    panels = []
+    for p in lay["panels"]:
+        shown = [k for k, s in enumerate(p["series"]) if s["in_legend"] and s["label"] and not s.get("_off")]
+        sets = []                                  # (panel, series, source, its look, name, was the name given by the app)
+        for k in (k for k in shown if p["series"][k]["kind"] == "data"):
+            s = p["series"][k]
+            g = segment(s)
+            if g:
+                name = g.get("who") or g["label"].removesuffix(f" {g['angle']:g}°")
+                look = (s["color"] or f"automatic {k}", *(s[f] for f in ("marker", "ms", "mec", "mew", "mfc", "alpha")))
+                sets.append((p, k, g.get("who") or g["file"], look, name, s["label"] == g["label"]))
+        panels.append([t for t in sets if t[5] and all(u[3] == t[3] for u in sets if u[2] == t[2])])
+        fits = [k for k in shown if p["series"][k]["kind"] == "fit"]
+        if mode == "panel" and len({p["series"][k]["run"] for k in fits}) > 1:
+            seen = set()                           # coloured like their data sets, the fits of one run differ in colour only
+            for k in fits:
+                s = p["series"][k]
+                same = (s["run"], s["label"], s["ls"], s["lw"])
+                if same in seen:
+                    p["series"][k] = dict(s, in_legend=False)
+                seen.add(same)
+
+    for sets in ([[t for q in panels for t in q]] if mode == "figure" else panels):
+        first = {}                                 # source -> the look of its entry
+        for t in sets:
+            first.setdefault(t[2], t[3])
+        sets = [t for t in sets if t[3] == first[t[2]]]
+        count = {key: sum(t[2] == key for t in sets) for key in first}
+        if max(count.values(), default=0) < 2:
+            continue
+        seen = set()
+        for p, k, key, _, name, _ in sets:
+            if mode == "figure":                   # one entry per name: the figure's legend sees to it
+                p["series"][k] = dict(p["series"][k], label=name)
+            elif count[key] > 1:
+                p["series"][k] = dict(p["series"][k], label=name, in_legend=key not in seen)
+            seen.add(key)
+
+
 # ------------------------------------------------------------------ main builder
 def fits_only(lay):
     """figure.show_data false ("fit curves only"), on a normalised layout, in place: no residual strips (they show
@@ -564,6 +685,7 @@ def build_figure(layout, get_run, quantity_override=None):
     lay = normalize(layout)
     F = lay["figure"]
     warnings, meta_axes, legend_items = with_extraps(lay, get_run) + fits_only(lay), [], []
+    one_per_source(lay, get_run)
     rows, cols = max(1, int(F["rows"])), max(1, int(F["cols"]))
 
     if F["layout"] == "constrained":

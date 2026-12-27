@@ -16,7 +16,7 @@ import numpy as np
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import Response
 
-from azplot import azr, chain, chain_fig, chain_names, chain_stats, chain_tables, outputs, physics, tex
+from azplot import azr, chain, chain_fig, chain_look, chain_names, chain_stats, chain_tables, outputs, physics, tex
 from azplot import run as run_module
 from azplot.chain_names import Param
 from azplot.run import Run
@@ -59,6 +59,42 @@ def _change_state(f):
             json.dump(s, fh, indent=1)
         os.replace(tmp, STATE_FILE)
         return out
+
+
+MOST_STYLES = 200
+
+
+def _styles_file():
+    return os.path.join(os.path.dirname(STATE_FILE), "mcmc_styles.json")
+
+
+def _load_styles():
+    """([dict(name, look)], whether the file could be read)"""
+    try:
+        with open(_styles_file(), encoding="utf-8") as f:
+            got = json.load(f)
+    except FileNotFoundError:
+        return [], True
+    except (OSError, ValueError):
+        return [], False
+    if not isinstance(got, list):
+        return [], False
+    return [dict(name=s["name"], look=chain_look.look_of(s.get("look"))) for s in got if isinstance(s, dict) and isinstance(s.get("name"), str)], True
+
+
+def _change_styles(f):
+    """f(the styles) -> the new ones"""
+    with _state_lock:
+        old, good = _load_styles()
+        new = sorted(f(old), key=lambda s: s["name"].lower())
+        path = _styles_file()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if not good:                                      # it may be repaired by hand: do not write over it
+            os.replace(path, path + ".damaged")
+        with open(path + ".tmp", "w", encoding="utf-8") as fh:
+            json.dump(new, fh, indent=1)
+        os.replace(path + ".tmp", path)
+        return new
 
 
 def _remember(cid, **what):
@@ -547,7 +583,7 @@ def make_router(registry_run, load_registry, attachment):
                 for s in table:
                     s.setdefault("delta", {})[k] = s[k] - min(have) if s.get(k) is not None and len(have) > 1 else None
         return dict(chains=[dict(id=g["e"]["id"], label=g["e"]["label"], verdict=g["verdict"], burn=g["burn"], n_params=len(g["params"]), color=color)
-                            for g, color in zip(got, chain_fig.COLORS)],
+                            for g, color in zip(got, chain_fig.chain_colors(o))],
                     shared=shared, scores=table, same_data=same, notes=notes, fit=beside_fit(first, body["fit"], o) if body.get("fit") else None)
 
     def beside_fit(g, run_id, o):
@@ -599,6 +635,37 @@ def make_router(registry_run, load_registry, attachment):
                     run = run_of(e, c)
                     extra["wigner"] = chain_stats.wigner_limits(c, params, burn, run, chain_names.levels_of(run, params))
         return view, items, chosen, opts
+
+    @api.get("/styles")
+    def list_styles():
+        return _load_styles()[0]
+
+    @api.put("/styles")
+    def save_style(body: dict = Body(...)):
+        """A look under a name; one of that name is replaced."""
+        name, look = body.get("name"), body.get("look")
+        name = name.strip() if isinstance(name, str) else ""
+        if not name or len(name) > 60 or not name.isprintable():
+            raise HTTPException(400, "give the style a name of up to 60 characters")
+        if name.lower() in [s["name"].lower() for s in chain_look.READY]:
+            raise HTTPException(400, f"'{name}' is one of the ready styles: choose another name")
+        if not isinstance(look, dict):
+            raise HTTPException(400, "look must be an object")
+
+        def f(old):
+            others = [s for s in old if s["name"] != name]
+            if len(others) >= MOST_STYLES:
+                raise HTTPException(400, f"there are already {MOST_STYLES} styles: delete one first")
+            return others + [dict(name=name, look=chain_look.look_of(look))]
+        return _change_styles(f)
+
+    @api.delete("/styles")
+    def delete_style(name: str):
+        def f(old):
+            if name not in [s["name"] for s in old]:
+                raise HTTPException(404, f"no style '{name}'")
+            return [s for s in old if s["name"] != name]
+        return _change_styles(f)
 
     @api.post("/figure")
     def figure(body: dict = Body(...)):

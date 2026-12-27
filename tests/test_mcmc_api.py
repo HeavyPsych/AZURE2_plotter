@@ -785,3 +785,73 @@ def test_a_summary_that_appears_later(client, tmp_path):
     assert info_of(client, cid)["params"][0]["label"] == "param0"
     (f.parent / "posterior_summary.csv").write_text("run_time,parameter,mean\n" + "".join(f"1,$\\Gamma_{i}$,{m!r}\n" for i, m in enumerate(map(float, x.mean(0)))))
     assert info_of(client, cid)["params"][0]["label"] == r"\Gamma_0"
+
+
+# ------------------------------------------------------------------ the look of the figures
+def styles(client):
+    return client.get("/api/mcmc/styles").json()
+
+
+def test_a_figure_tells_its_axes_and_obeys_the_look(client, run):
+    opened(client, run["id"])
+    a = ask_figure(client, run["id"], view="posterior", params=[0]).json()
+    b = ask_figure(client, run["id"], view="posterior", params=[0], opts={"parts": {"posterior": {"color": "#ff0000"}}}).json()
+    assert a["image"] != b["image"] and [x["key"] for x in a["axes"]] == ["0"] and a["axes"][0]["lo"] < a["axes"][0]["hi"]
+
+
+def test_the_colours_of_the_chains_reach_the_tables(client, run, tmp_path):
+    opened(client, run["id"])
+    got = ask_compare(client, run["id"], opts={"parts": {"chain1": {"color": "#123456"}}}).json()
+    assert got["chains"][0]["color"] == "#123456"
+
+
+def test_the_page_gets_the_list_of_things_drawn(client):
+    m = client.get("/api/meta").json()
+    assert m["mcmc_look"]["parts"]["median"]["color"] == "#000000" and m["mcmc_look"]["ready"][0]["name"] == "Standard" and m["defaults"]["mcmc"]["grid"] is False
+
+
+def test_save_replace_and_delete_a_style(client):
+    assert styles(client) == []
+    look = {"parts": {"median": {"color": "#112233"}}, "grid": True, "title": "not part of it", "mark": False}
+    assert client.put("/api/mcmc/styles", json={"name": "  Thesis ", "look": look}).json() == [{"name": "Thesis", "look": {"parts": {"median": {"color": "#112233"}}, "grid": True}}]
+    client.put("/api/mcmc/styles", json={"name": "Beamer", "look": {}})
+    assert [s["name"] for s in styles(client)] == ["Beamer", "Thesis"]
+    client.put("/api/mcmc/styles", json={"name": "Thesis", "look": {"grid": False, "label_size": 20}})
+    assert styles(client)[1] == {"name": "Thesis", "look": {"label_size": 20}}
+    assert [s["name"] for s in client.delete("/api/mcmc/styles", params={"name": "Thesis"}).json()] == ["Beamer"]
+    assert client.delete("/api/mcmc/styles", params={"name": "Thesis"}).status_code == 404
+    client.patch("/api/mcmc/chains/x", json={"label": "a"})
+    assert [s["name"] for s in styles(client)] == ["Beamer"]
+
+
+@pytest.mark.parametrize("name", ["", "   ", None, 3, "x" * 61, "Standard", "standard", "a\nb"])
+def test_names_that_a_style_cannot_have(client, name):
+    r = client.put("/api/mcmc/styles", json={"name": name, "look": {}})
+    assert r.status_code == 400 and styles(client) == []
+
+
+@pytest.mark.parametrize("name", ["a/b?c=1&d", "../../x", "épreuve 100 %", "<b>\"'", "."])
+def test_names_with_odd_characters(client, name):
+    assert client.put("/api/mcmc/styles", json={"name": name, "look": {}}).status_code == 200
+    assert [s["name"] for s in styles(client)] == [name]
+    assert client.delete("/api/mcmc/styles", params={"name": name}).json() == []
+
+
+@pytest.mark.parametrize("text", ["{", "3", '{"a": 1}', '[3, {"name": 4}, {"look": {}}, {"name": "ok", "look": {"grid": 1}}]'])
+def test_a_damaged_file_of_styles(client, tmp_path, text):
+    """What can be read is shown. Before it is written again, a file that cannot be read is put aside."""
+    f = tmp_path / "mcmc_styles.json"
+    f.write_text(text, encoding="utf-8")
+    assert styles(client) == ([{"name": "ok", "look": {"grid": True}}] if "ok" in text else [])
+    assert client.put("/api/mcmc/styles", json={"name": "new", "look": {}}).status_code == 200
+    assert "new" in [s["name"] for s in styles(client)]
+    assert (tmp_path / "mcmc_styles.json.damaged").exists() == (text[0] != "[")
+
+
+def test_no_end_of_styles(client, monkeypatch):
+    monkeypatch.setattr(mcmc_api, "MOST_STYLES", 2)
+    assert [client.put("/api/mcmc/styles", json={"name": n, "look": {}}).status_code for n in ("a", "b", "c", "b")] == [200, 200, 400, 200]
+
+
+def test_a_style_needs_a_look(client):
+    assert client.put("/api/mcmc/styles", json={"name": "a", "look": 3}).status_code == 400

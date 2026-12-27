@@ -1,7 +1,11 @@
 """HTTP layer: strict JSON, error bodies, host check, layout endpoints."""
+import base64
+import io
 import json
 import math
 import os
+import zipfile
+from urllib.parse import unquote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -131,3 +135,70 @@ def test_saved_layouts_do_not_name_the_home_folder(client, tmp_path, monkeypatch
     assert saved["a"]["output_dir"] == "~/fits/out" and saved["a"]["deck"] == "~/fits/x.azr"
     assert saved["b"] == runs["b"]                       # another user's folder is not ours to shorten
     assert client.get("/api/layouts/fig").json()["runs"] == runs
+
+
+def test_one_zip_holds_both_figures_in_every_ticked_format(client):
+    r = client.post("/api/export", json={"layout": {}, "both": True, "formats": ["pdf", "svg", "png"], "dpi": 50, "name": "g"})
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip" and 'filename="g.zip"' in r.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(r.content)) as z:
+        assert sorted(z.namelist()) == sorted(["g.layout.json", *(f"g_{q}.{f}" for q in ("cross_section", "s_factor") for f in ("pdf", "svg", "png"))])
+        assert all(b"<svg" in z.read(f"g_{q}.svg")[:1000] for q in ("cross_section", "s_factor"))
+        assert z.read("g_s_factor.pdf")[:4] == b"%PDF" and z.read("g_s_factor.png")[1:4] == b"PNG"
+
+
+def test_the_zip_with_one_format_and_with_a_wrong_one(client):
+    ask = lambda **k: client.post("/api/export", json={"layout": {}, "both": True, "dpi": 50, "name": "g", **k})
+    with zipfile.ZipFile(io.BytesIO(ask(format="svg").content)) as z:                    # as before
+        assert sorted(z.namelist()) == ["g.layout.json", "g_cross_section.svg", "g_s_factor.svg"]
+    for wrong in (["pdf", "doc"], ["jpg"], "pdf", [1]):
+        assert ask(formats=wrong).status_code == 400
+
+
+def test_a_single_file_comes_as_it_is(client):
+    ask = lambda **k: client.post("/api/export", json={"layout": {}, "dpi": 50, "name": "g", **k})
+    for formats, kind, head in ((["svg"], "image/svg+xml", b"<?xml"), (["pdf", "pdf"], "application/pdf", b"%PDF")):
+        r = ask(formats=formats)
+        assert r.status_code == 200 and r.headers["content-type"].startswith(kind) and r.content.startswith(head)
+        assert f'filename="g.{formats[0]}"' in r.headers["content-disposition"]
+    assert ask(formats=[]).status_code == 400
+    r = ask(formats=["pdf"], legend=True)                # nothing to put in a legend: the figure alone, and the page is told
+    assert r.content[:4] == b"%PDF" and "legend" in json.loads(unquote(r.headers["x-warnings"]))[0]
+
+
+PDF, PNG, SVG = b"%PDF-1.3 drawn", b"\x89PNG\r\n\x1a\n drawn", "<svg>dσ/dΩ</svg>".encode()
+
+
+def _pictures(*items):
+    return [{"part": part, "format": fmt, "data": base64.b64encode(data).decode()} for part, fmt, data in items]
+
+
+def test_the_pictures_of_the_plotly_view_are_packed_as_they_are(client, tmp_path):
+    both = [(q, f, d + q.encode()) for q in ("cross_section", "s_factor") for f, d in (("pdf", PDF), ("svg", SVG))]
+    body = {"layout": {}, "name": "g", "formats": ["pdf", "svg", "html"], "both": True, "legend": True,
+            "pictures": _pictures(*both, ("legend", "pdf", PDF), ("legend", "svg", SVG))}
+    want = {**{f"g_{q}.{f}": d for q, f, d in both}, "g_legend.pdf": PDF, "g_legend.svg": SVG}
+    with zipfile.ZipFile(io.BytesIO(client.post("/api/export", json=body).content)) as z:
+        assert {n: z.read(n) for n in want} == want
+        pages = ["g_cross_section.html", "g_s_factor.html"]                               # the server writes these
+        assert sorted(z.namelist()) == sorted([*want, *pages, "g.layout.json"]) and all(b"plotly.js" in z.read(n) for n in pages)
+        packed = {n: z.read(n) for n in z.namelist()}
+    r = client.post("/api/export/save", json={**body, "folder": str(tmp_path / "out")})
+    assert r.status_code == 200 and {p.name: p.read_bytes() for p in (tmp_path / "out").iterdir()} == packed
+
+
+def test_pictures_that_are_not_what_they_say_are_refused(client, tmp_path):
+    good = _pictures(("", "pdf", PDF))
+    for bad in (good + _pictures(("../x", "pdf", PDF)), good + _pictures(("", "exe", PDF)), _pictures(("", "pdf", PNG)), _pictures(("", "pdf", b"")),
+                [{**good[0], "data": good[0]["data"] + "%%%"}], [{"part": "", "format": "pdf"}], ["x"], "x", [], _pictures(("", "png", PNG))):
+        for url in ("/api/export", "/api/export/save"):
+            r = client.post(url, json={"layout": {}, "name": "g", "formats": ["pdf"], "pictures": bad, "folder": str(tmp_path / "out")})
+            assert r.status_code == 400, (url, bad)
+    assert not (tmp_path / "out").exists()               # refused before anything is written
+    assert client.post("/api/export", json={"layout": {}, "formats": ["pdf"], "pictures": good}).content == PDF
+
+
+def test_the_fonts_of_the_pdf(client):
+    for name in ("STIXGeneral", "STIXGeneralItalic", "STIXGeneralBol", "STIXGeneralBolIta", "DejaVuSans"):
+        r = client.get(f"/api/fonts/{name}.ttf")
+        assert r.status_code == 200 and r.content[:4] == b"\0\1\0\0" and r.headers["content-type"] == "font/ttf"
+    assert client.get("/api/fonts/cmr10.ttf").status_code == 404

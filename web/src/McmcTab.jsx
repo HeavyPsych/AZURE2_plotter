@@ -1,17 +1,20 @@
 // The MCMC tab: chains made by AZURE2 (samples.mcmc) or BRICK, what they say, and whether they can be trusted.
 import { useCallback, useEffect, useState } from "react";
 import { getJSON, postJSON, sendJSON } from "./api.js";
-import { useLocalStorage, usePoll } from "./hooks.js";
-import { Btn, Cap, Check, ErrorBox, Num, Row, Section, Sel, Text } from "./ui.jsx";
+import { useLocalStorage, useMedia, usePoll } from "./hooks.js";
+import { Btn, Check, ErrorBox, Num, Row, Section, Sel, Text } from "./ui.jsx";
 import ScrollPane from "./ScrollPane.jsx";
 import McmcCompare from "./McmcCompare.jsx";
+import McmcLook, { figureOpts, obj } from "./McmcLook.jsx";
 import { Correlations, Likelihood, Overview, ParamPicker, Posteriors, Traces, api } from "./McmcViews.jsx";
 
 const VIEWS = [["overview", "Overview"], ["traces", "Traces"], ["likelihood", "Likelihood"], ["posteriors", "Posteriors"], ["correlations", "Correlations"], ["compare", "Compare"]];
 const PICKS = ["traces", "posteriors", "correlations", "compare"];          // the views that draw chosen parameters
 const SIGNS = [["size", "sizes only"], ["aligned", "aligned"], ["stored", "as stored"]];
-const EMPTY = { chain: null, view: "overview", by: {}, opts: {}, dpi: 300 };
-const obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
+const EMPTY = { chain: null, view: "overview", by: {}, opts: {}, figs: {}, dpi: 300 };
+const KINDS = { traces: [["trace"]], likelihood: [["likelihood"]], posteriors: [["posterior"]], compare: [["compare"]],
+  correlations: [["matrix", "Matrix"], ["pair", "Pair"], ["corner", "Corner plot"]] };                 // the figures of each view
+const WIDE = "(min-width: 1760px)";      // the panel at the right and a figure in full size fit beside each other
 const MOST = 6;                          // chains in one comparison, as in mcmc_api.py
 const FEWEST = 10;                     // steps that must stay, as in azplot/chain_stats.py
 
@@ -71,6 +74,9 @@ export default function McmcTab({ meta, runs }) {
   const [err, setErr] = useState(null);
   const [turn, setTurn] = useState(0);                // the names were changed
   const [dropped, setDropped] = useState(null);       // its copy was deleted: do not make another until asked
+  const [drawn, setDrawn] = useState({});             // {kind of figure: its axes, as they were drawn}
+  const [reveal, setReveal] = useState(0);
+  const wide = useMedia(WIDE);
   const load = useCallback(() => getJSON("/api/mcmc/chains").then((c) => { setChains(c); return c; }).catch((e) => { setErr(e); }), []);
   const reading = !!chains?.some((c) => c.state === "reading");
   usePoll(load, reading ? 700 : 15000, true, [reading]);
@@ -94,7 +100,7 @@ export default function McmcTab({ meta, runs }) {
   const before = chain?.state === "reading" && !chain.done ? chains.find((c) => c.id !== chain.id && c.state === "reading" && c.done > 0) : null;
   const view = VIEWS.some(([k]) => k === st.view) ? st.view : "overview";
   const own = obj(obj(st.by)[chain?.id]);
-  const put = (what) => set((c) => ({ by: { ...obj(c.by), [chain.id]: { ...obj(obj(c.by)[chain.id]), ...what } } }));
+  const put = (what) => set((c) => { const old = obj(obj(c.by)[chain.id]); return { by: { ...obj(c.by), [chain.id]: { ...old, ...(typeof what === "function" ? what(old) : what) } } }; });
   const opts = { ...meta.defaults.mcmc, ...obj(st.opts) };
   const opt = (k, v) => set((c) => ({ opts: { ...obj(c.opts), [k]: v } }));
   const most = info ? Math.max(0, info.n_steps - FEWEST) : 0;
@@ -107,11 +113,15 @@ export default function McmcTab({ meta, runs }) {
   const chosen = info ? (Array.isArray(own.params) ? own.params.filter((i) => i < info.n_params) : info.params.slice(0, 3).map((p) => p.index)) : [];
   const stamp = info ? chain.stamp + info.params.map((p) => p.label).join() : "";
   const spec = chain && { id: chain.id, burn, signs };
-  const common = { chain, info, spec, chosen, opts, dpi: st.dpi, stamp };
-  const num = (k, props) => <Num value={opts[k]} clip width={56} onChange={(v) => opt(k, v)} {...props} />;
+  // the look: shared by all figures. Title and size: one for each kind of figure. Own axis titles and limits: of this chain
+  const kinds = KINDS[view] || [], kind = kinds.some(([k]) => k === st.kind) ? st.kind : kinds[0]?.[0];
+  const fig = (k) => figureOpts(meta, k, k === "compare" && !fit ? { ...opts, fit: false } : opts, obj(obj(st.figs)[k]), obj(own.axes));
+  const onDrawn = (k, axes) => setDrawn((d) => ({ ...d, [k]: { id: chain.id, axes } }));
+  const panel = !!info && !!kind && (st.panel ?? wide);
+  const common = { chain, info, spec, chosen, opts, fig, onDrawn, dpi: st.dpi, stamp };
 
   return (
-    <div className="latex-tab spectrum-tab mcmc-tab">
+    <div className={"latex-tab spectrum-tab mcmc-tab" + (panel ? " with-look" : "")}>
       <ScrollPane as="aside" className="left">
         <Section title="Chains">
           {!chains.length && <p className="hint">No chain was found. A run of the Runs tab whose folder has a samples.mcmc appears here by itself.</p>}
@@ -136,17 +146,9 @@ export default function McmcTab({ meta, runs }) {
               <Row label="Normal fit of" title="the run whose param.sav is shown beside the posterior"><Sel value={fit || ""} options={[["", "none"], ...(runs || []).map((r) => [r.id, r.label || r.id])]} onChange={(v) => put({ fit: v || null })} /></Row>
               <p className="dim">Widths are compared by their size.</p>
             </Section>}
-            {["posteriors", "compare"].includes(view) && <Section title={view === "compare" ? "Figure of the posteriors" : "Posteriors"}>
-              <Row label="Draw as"><Sel value={opts.shape} options={[["hist", "histogram"], ["curve", "smooth curve"]]} onChange={(v) => opt("shape", v)} />
-                {opts.shape === "hist" && <Cap label="bins">{num("bins", { min: 5, max: 400, step: 5 })}</Cap>}</Row>
-              {view === "posteriors" && <Row label="Shaded"><Sel value={opts.interval} options={[[0.68, "68 % interval"], [0.95, "95 % interval"]]} onChange={(v) => opt("interval", v)} /></Row>}
-              <Row label="Intervals" title="Equal tails leave the same share of the samples on both sides. The shortest interval follows the peak of a lopsided posterior.">
+            {["posteriors", "compare"].includes(view) && <Section title="Intervals">
+              <Row label="Their ends" title="Equal tails leave the same share of the samples on both sides. The shortest interval follows the peak of a lopsided posterior.">
                 <Sel value={opts.tails} options={[["equal", "equal tails"], ["shortest", "shortest"]]} onChange={(v) => opt("tails", v)} /></Row>
-              <div className="stack">
-                {(view === "compare" ? fit : chain.run) && <Check value={opts.fit} onChange={(v) => opt("fit", v)} label="Draw the value of the normal fit" />}
-                {view === "posteriors" && info.priors.state === "known" && <Check value={opts.prior} onChange={(v) => opt("prior", v)} label="Draw the priors" />}
-                {view === "posteriors" && info.params.some((p) => p.l != null) && <Check value={opts.wigner} onChange={(v) => opt("wigner", v)} label="Draw the Wigner limits" />}
-              </div>
             </Section>}
             {tied && <Section title="Matrix">
               <Row label="Show"><Sel value={opts.how} options={[["correlation", "correlation"], ["rank", "rank correlation"], ["covariance", "covariance"]]} onChange={(v) => opt("how", v)} /></Row>
@@ -156,20 +158,6 @@ export default function McmcTab({ meta, runs }) {
             {PICKS.includes(view) && <Section title={`Parameters (${chosen.length} of ${info.n_params})`}
               right={<span className="mini"><button className="link" onClick={() => put({ params: [] })}>None</button></span>}>
               <ParamPicker params={info.params} chosen={chosen} onChange={(list) => put({ params: list })} /></Section>}
-            {view !== "overview" && <Section title="Figure" open={false}>
-              <Row label="Title"><Text value={opts.title} live={400} width="100%" placeholder="none" onChange={(v) => opt("title", v)} /></Row>
-              <Row label="Size (in)"><Cap label="width">{num("width_in", { min: 2, max: 30, step: 0.5 })}</Cap>
-                <Cap label="height">{num("height_in", { min: 1.5, max: 60, step: 0.5, nullable: true, placeholder: "auto" })}</Cap>
-                {["traces", "posteriors", "compare"].includes(view) && <Cap label="columns">{num("ncols", { min: 1, max: 12, step: 1, nullable: true, placeholder: "auto" })}</Cap>}</Row>
-              <Row label="Text (pt)"><Cap label="numbers">{num("tick_size", { min: 4, max: 40, step: 1, width: 50 })}</Cap><Cap label="axis titles">{num("label_size", { min: 4, max: 40, step: 1, width: 50 })}</Cap>
-                <Cap label="legend">{num("legend_size", { min: 4, max: 40, step: 1, width: 50 })}</Cap></Row>
-              <Row label="DPI of a PNG"><Num value={st.dpi} clip min={20} max={1200} step={50} onChange={(v) => set({ dpi: v })} /></Row>
-              <div className="stack">
-                <Check value={opts.mark} onChange={(v) => opt("mark", v)} label="Mark figures of a chain that cannot be used yet" title="a small “not converged” in the corner" />
-                <Check value={opts.transparent} onChange={(v) => opt("transparent", v)} label="Transparent background" />
-              </div>
-              <button className="link" onClick={() => set((c) => ({ opts: { unit: obj(c.opts).unit || "auto" }, dpi: 300 }))}>Reset to defaults</button>
-            </Section>}
           </>
         )}
         {chain && (
@@ -185,7 +173,9 @@ export default function McmcTab({ meta, runs }) {
       </ScrollPane>
       <ScrollPane as="section" className="center">
         <div className="toolbar slab"><span className="seg">{VIEWS.map(([k, l]) => (
-          <button key={k} className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => set({ view: k })}>{l}</button>))}</span></div>
+          <button key={k} className={view === k ? "on" : ""} aria-pressed={view === k} onClick={() => set({ view: k })}>{l}</button>))}</span>
+          {info && kind && <span className="seg"><button className={panel ? "on" : ""} aria-expanded={panel} title="Colours, lines, texts, sizes and axes of the figures"
+            onClick={() => { set({ panel: !panel }); if (!panel) setReveal((n) => n + 1); }}>Customize</button></span>}</div>
         {!chain && <p className="hint slab">Add a chain to begin.</p>}
         {chain?.state === "error" && <div className="slab"><ErrorBox error={chain.error} /><Btn onClick={() => open(chain.id)}>Try again</Btn></div>}
         {closed && dropped === chain.id && <div className="slab"><p>The compact copy is deleted. The chain itself was not touched.</p><Btn onClick={() => open(chain.id)}>Open it again</Btn></div>}
@@ -203,6 +193,15 @@ export default function McmcTab({ meta, runs }) {
         {info && view === "compare" && <McmcCompare {...common} specs={specs} fit={fit} stamp={stamp + others.map((c) => c.stamp).join()} />}
         {info && tied && <Correlations {...common} only={!!own.only} pair={own.pair} onPair={(p) => put({ pair: p })} />}
       </ScrollPane>
+      {panel && <ScrollPane as="aside" className="right">
+        <McmcLook meta={meta} kinds={kinds} kind={kind} onKind={(k) => set({ kind: k })} opts={fig(kind)} reveal={reveal}
+          setShared={(f) => set((c) => ({ opts: f(obj(c.opts)) }))} setOne={(what) => set((c) => ({ figs: { ...obj(c.figs), [kind]: { ...obj(obj(c.figs)[kind]), ...what } } }))}
+          axes={obj(own.axes)} setAxes={(f) => put((o) => ({ axes: f(obj(o.axes)) }))} drawn={drawn[kind]?.id === chain.id ? drawn[kind].axes : []}
+          can={{ prior: info.priors.state === "known", wigner: info.params.some((p) => p.l != null), fit: !!(comparing ? fit : chain.run),
+            cells: (own.only ? chosen.length : info.n_params) <= meta.mcmc_look.numbers_up_to }}
+          names={specs.map((s) => chains.find((c) => c.id === s.id).label)} dpi={st.dpi} onDpi={(v) => set({ dpi: v })}
+          style={st.style} unsaved={st.unsaved} onStyle={set} />
+      </ScrollPane>}
     </div>
   );
 }

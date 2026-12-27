@@ -8,7 +8,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 
 # Real projects that some tests read are private. Where they are stands in tests/local_projects.json, which git ignores:
-# {"p11b": [output folder, deck], "li7": .., "band": .., "chain_a": .., "chain_b": ..}. A test whose project is missing is skipped.
+# {"p11b": [output folder, deck], "li7": .., "band": .., "p11b_lab": .., "chain_a": .., "chain_b": ..}. A test whose project is missing is skipped.
 LOCAL = {}
 if os.path.exists(os.path.join(HERE, "local_projects.json")):
     with open(os.path.join(HERE, "local_projects.json"), encoding="utf-8") as _f:
@@ -38,6 +38,16 @@ def li7():
         pytest.skip("7Li+3He run not present")
     from azplot.run import Run
     return Run(LI7_RUN, LI7_DECK, label="Model D")
+
+
+@pytest.fixture(scope="session")
+def p11b_lab():
+    """A later run of the same reaction: 17 of its data files were changed from c.m. to lab values in between"""
+    folder, deck = local("p11b_lab")
+    if not os.path.isdir(folder):
+        pytest.skip("second p11B run not present")
+    from azplot.run import Run
+    return Run(folder, deck, label="lab run")
 
 
 # two real MCMC chains, only read: (samples.mcmc, deck)

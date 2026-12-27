@@ -320,3 +320,38 @@ def test_another_copy_of_the_app_is_not_taken_for_this_one(ports, tmp_path_facto
     finally:
         p.kill()
         p.wait()
+
+
+# ------------------------------------------------------------------ the packages of the page
+# 2026-12-27: with two new packages in package.json an existing node_modules lacks them, and the build fails.
+@pytest.fixture()
+def npm(app):
+    """A stand-in for npm that writes down what it is asked, and does with files what npm does"""
+    web, said = app["tree"] / "web", app["tree"] / "npm.log"
+    for tool, text in (("node", 'case "$1" in --version|-v) echo v24.0.0 ;; *) exit 0 ;; esac'),
+                       ("npm", f'echo "$1" >> "{said}"\n[ "$1" = install ] || exit 0\nmkdir -p "{web}/node_modules" && : > "{web}/node_modules/.package-lock.json"')):
+        (app["tree"] / "fakebin" / tool).write_text(f"#!/bin/bash\n{text}\n")
+        (app["tree"] / "fakebin" / tool).chmod(0o755)
+
+    def asked(installed):
+        """What npm is asked by a start, when its last install was at this time (None: never)"""
+        shutil.rmtree(web / "node_modules", ignore_errors=True)
+        said.unlink(missing_ok=True)
+        if installed:
+            (web / "node_modules").mkdir()
+            (web / "node_modules" / ".package-lock.json").write_text("{}")
+            os.utime(web / "node_modules" / ".package-lock.json", (installed, installed))
+        os.utime(web / "src" / "main.jsx", None)         # so there is something to build
+        return said
+    return asked
+
+
+CASES = pytest.mark.parametrize("installed, want", [(None, ["install", "run"]), (1_600_000_000, ["install", "run"]), (1_800_000_000, ["run"])],
+                                ids=["never", "before the list changed", "after"])
+
+
+@CASES
+def test_new_packages_are_installed_before_the_build(app, npm, installed, want):
+    said = npm(installed)
+    sh(app, "--no-browser")
+    assert said.read_text().split() == want

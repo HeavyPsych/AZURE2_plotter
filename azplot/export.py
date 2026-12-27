@@ -3,8 +3,9 @@
     python -m azplot.export layout.json [more.json | folder ...] [--formats pdf,png,svg,html]
                             [--dpi 300] [--both] [--legend] [--out DIR]
 
-Uses the same renderers as the web app, so the files equal what the app exports: pdf, png and svg are
-matplotlib, html is the interactive Plotly page (plotly.js inlined, opens offline).
+The files are those of the web app with its matplotlib view (figure_files makes both): pdf, png and svg are
+matplotlib, html is the interactive Plotly page (plotly.js inlined, opens offline). The pdf, png and svg of the
+Plotly view are drawn by the browser, so only the page can make them.
 A settings file saved in the Spectrum tab works too; its formats are pdf, svg, png, jpg and csv.
 """
 from __future__ import annotations
@@ -32,45 +33,67 @@ def run_loader(layout):
     return get
 
 
-def export_layout(layout, out_dir, name, formats=("pdf",), dpi=300, both=False, legend=False, sidecar=True):
-    """Write the figure(s), and with sidecar the layout itself (name.layout.json); returns the list of paths written."""
-    os.makedirs(out_dir, exist_ok=True)
-    get = run_loader(layout)
-    written, warnings = [], []
-    if scheme.is_scheme(layout):
-        for fmt in formats:
-            data, info = scheme.render(layout, get, fmt, dpi)
-            warnings += info["warnings"]
-            written.append(os.path.join(out_dir, f"{name}.{fmt}"))
-            with open(written[-1], "wb") as f:
-                f.write(data)
-        return written, sorted(set(warnings))
-    variants = [("cross_section", "xs"), ("s_factor", "S")] if both else [(None, None)]
-    for suffix, q in variants:
-        stem = f"{name}_{suffix}" if suffix else name
+FORMATS = ("pdf", "png", "svg", "html")
+BOTH = (("cross_section", "xs"), ("s_factor", "S"))      # with "both": the end of the file name, the quantity
+
+
+def figure_files(layout, get, name="figure", formats=("pdf",), dpi=300, both=False, legend=False,
+                 quantity_override=None, pictures=None):
+    """Every file of a figure, as [(file name, bytes)], and the warnings: name[_cross_section|_s_factor].<format>, then
+    with legend name_legend.<format> (a png when only html is asked for). The zip and the folder of the page and the
+    command line all come from here. pictures: {(part, format): bytes}, the pdf, png and svg that the browser drew of
+    the Plotly view; part is "", "cross_section", "s_factor" or "legend". Without it they are matplotlib's."""
+    if not isinstance(formats, (list, tuple)) or not formats or any(f not in FORMATS for f in formats):
+        raise ValueError(f"formats must be a list of {', '.join(FORMATS)}, not {formats!r}")
+    formats = list(dict.fromkeys(formats))
+    files, warnings = [], []
+    for part, q in BOTH if both else (("", quantity_override),):
+        stem = f"{name}_{part}" if part else name
         for fmt in formats:
             if fmt == "html":
                 data, info = plotly_fig.to_html(layout, get, quantity_override=q, title=stem)
-            else:
+            elif pictures is None:
                 data, info = render.render(layout, get, fmt=fmt, dpi=dpi, quantity_override=q)
+            elif (part, fmt) in pictures:
+                data, info = pictures[part, fmt], {"warnings": []}
+            else:
+                raise ValueError(f"the page sent no {fmt} of the figure {part}".rstrip())
             warnings += info["warnings"]
-            path = os.path.join(out_dir, f"{stem}.{fmt}")
-            with open(path, "wb") as f:
-                f.write(data)
-            written.append(path)
-    if legend:
-        data = render.render_legend(layout, get, fmt="png", dpi=dpi)
+            files.append((f"{stem}.{fmt}", data))
+    for fmt in ([f for f in formats if f != "html"] or ["png"]) if legend else ():
+        data = render.render_legend(layout, get, fmt=fmt, dpi=dpi) if pictures is None else pictures.get(("legend", fmt))
         if data:
-            path = os.path.join(out_dir, f"{name}_legend.png")
-            with open(path, "wb") as f:
-                f.write(data)
-            written.append(path)
-    side = os.path.join(out_dir, f"{name}.layout.json")
-    if sidecar:
-        with open(side, "w", encoding="utf-8") as f:
-            json.dump(render.normalize(layout), f, indent=1)
-        written.append(side)
-    return written, sorted(set(warnings))
+            files.append((f"{name}_legend.{fmt}", data))
+        else:
+            warnings.append("no series with a label, so there is no legend file")
+    return files, sorted(set(warnings))
+
+
+def layout_file(layout, name):
+    """The layout itself, from which this module rebuilds the figure: (file name, bytes)"""
+    return f"{name}.layout.json", json.dumps(render.normalize(layout), indent=1).encode("utf-8")
+
+
+def export_layout(layout, out_dir, name, formats=("pdf",), dpi=300, both=False, legend=False, sidecar=True, pictures=None):
+    """Write the figure(s), and with sidecar the layout itself (name.layout.json); returns the list of paths written."""
+    get = run_loader(layout)
+    if scheme.is_scheme(layout):
+        files, warnings = [], []
+        for fmt in formats:
+            data, info = scheme.render(layout, get, fmt, dpi)
+            warnings += info["warnings"]
+            files.append((f"{name}.{fmt}", data))
+        warnings = sorted(set(warnings))
+    else:
+        files, warnings = figure_files(layout, get, name, formats, dpi, both, legend, pictures=pictures)
+        if sidecar:
+            files.append(layout_file(layout, name))
+    os.makedirs(out_dir, exist_ok=True)
+    written = [os.path.join(out_dir, f) for f, _ in files]
+    for path, (_, data) in zip(written, files):
+        with open(path, "wb") as f:
+            f.write(data)
+    return written, warnings
 
 
 def main(argv=None):
@@ -80,7 +103,7 @@ def main(argv=None):
     ap.add_argument("--formats", default="pdf", help="comma list of pdf,png,svg,html (default pdf)")
     ap.add_argument("--dpi", type=int, default=300)
     ap.add_argument("--both", action="store_true", help="write _cross_section and _s_factor versions")
-    ap.add_argument("--legend", action="store_true", help="also write a standalone legend PNG")
+    ap.add_argument("--legend", action="store_true", help="also write the legend alone, in each format (png for html)")
     ap.add_argument("--out", default=None, help="output folder (default: next to each layout)")
     a = ap.parse_args(argv)
     files, status = [], 0

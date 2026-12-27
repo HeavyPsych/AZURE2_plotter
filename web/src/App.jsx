@@ -8,10 +8,12 @@ import ResultsTab from "./ResultsTab.jsx";
 import SpectrumTab from "./SpectrumTab.jsx";
 import McmcTab from "./McmcTab.jsx";
 import LatexTab from "./LatexTab.jsx";
+import AboutTab from "./AboutTab.jsx";
+import Reaction from "./Reaction.jsx";
 import { useScheme } from "./LevelScheme.jsx";
 import { ErrorBoundary, ErrorBox, fmt } from "./ui.jsx";
 
-const TABS = [["runs", "Runs"], ["figure", "Figure"], ["results", "Results"], ["spectrum", "Spectrum"], ["mcmc", "MCMC"], ["latex", "LaTeX"]];
+const TABS = [["runs", "Runs"], ["figure", "Figure"], ["results", "Results"], ["spectrum", "Spectrum"], ["mcmc", "MCMC"], ["latex", "LaTeX"], ["about", "About"]];
 const TONES = [["dark", "Dark"], ["light", "Light"]];      // the two sets of colours in brutalist.css
 // what each tab restores from localStorage (cleared by its error boundary's Reset)
 const SAVED = {
@@ -135,7 +137,7 @@ export default function App() {
       </header>
       <main>
         {tab === "runs" && <Atom />}
-        {tab === "runs" && <ErrorBoundary storageKeys={SAVED.runs} onReset={() => setRunSel(null)}><RunsTab runs={runs} run={run} scheme={scheme} onSelect={setRunSel} loaded={loaded} refresh={refreshRuns} onLevels={onLevels} onSpectrum={onSpectrum} /></ErrorBoundary>}
+        {tab === "runs" && <ErrorBoundary storageKeys={SAVED.runs} onReset={() => setRunSel(null)}><RunsTab runs={runs} run={run} scheme={scheme} onSelect={setRunSel} loaded={loaded} refresh={refreshRuns} onLevels={onLevels} onSpectrum={onSpectrum} onAbout={() => setTab("about")} /></ErrorBoundary>}
         {/* the figure tab stays mounted while hidden, so its undo history survives tab switches */}
         <div className="tab-host" hidden={tab !== "figure"}>
           <ErrorBoundary storageKeys={SAVED.figure} onReset={() => setResets((n) => n + 1)}>
@@ -146,6 +148,8 @@ export default function App() {
         {tab === "spectrum" && <ErrorBoundary storageKeys={SAVED.spectrum}><SpectrumTab runs={runs} meta={meta} openRun={spectrumRun} /></ErrorBoundary>}
         {tab === "mcmc" && <ErrorBoundary storageKeys={SAVED.mcmc}><McmcTab meta={meta} runs={runs} /></ErrorBoundary>}
         {tab === "latex" && <ErrorBoundary storageKeys={SAVED.latex}><LatexTab runs={runs} meta={meta} /></ErrorBoundary>}
+        {tab === "about" && <Reaction />}
+        {tab === "about" && <ErrorBoundary storageKeys={[]}><AboutTab build={build.loaded} /></ErrorBoundary>}
       </main>
     </div>
   );

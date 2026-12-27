@@ -35,19 +35,52 @@ The controls on the left set the whole figure. The panel editor on the right set
 
 - Choose any number of rows and columns. Click a cell of the grid map to edit that panel. Shift-click a cell to move the
   selected panel there.
-- **Suggested** offers up to four grids with a figure size: for a page, for a slide, square, and one row or column when there
-  are few panels. Each says how many cells stay empty and how large the numbers will be in print. One **Undo** reverts it.
-- The three font sizes set the base text (panel titles and common axis labels), the tick numbers, and the axis titles.
-  In the Plotly view, [the axes have their own sizes and distances](plotly-view.md#size-and-distance-of-the-axes) too.
+- **Suggested** offers grids with a figure size and text sizes that go together: for a full page, half a page or a slide, and for a large sheet (A3) if there are many panels.
+  Put in your document at that size, the text can be read without zooming. Each says how many cells stay empty and how large the
+  numbers are. One **Undo** reverts it.
+- **Text sizes** set the base text (panel titles and common axis labels), the tick numbers, and the axis titles. They belong to the view on
+  screen: the Plotly view follows matplotlib until you type its own.
+  There, [the axes have their own sizes and distances](plotly-view.md#size-and-distance-of-the-axes) too.
 - If legend entries are wider than the panels, the columns are pushed apart. A note says so and offers a fix.
 
 ### Series
 
 - **+ Add** lists the data sets, fits, extrapolations and bands of a run. Click a column header to sort the list. θ sorts by
   increasing emission angle, with the angle-integrated data sets last.
-- **Fill grid** makes one panel per ticked data set, in the order shown.
+- **Fill grid** makes one panel per ticked data set, in the order shown. It can bring the
+  [fits of other runs](#fits-of-several-runs) too.
 - **Sort by angle** orders the series already in a panel. Each fit stays with its data, and every colour stays.
 - Click a series to change its colour, marker, line and **Legend label**.
+- Data of the same authors and year stand once in a legend if they look the same. Data sets that differ in colour or marker inside one panel
+  keep their own entries, because there the look tells the angles. A label you typed is never merged. Authors and year come from
+  the `source` of the data file in `segments.json` beside the deck, if you have one, or from a file name such as `Forsyth1965_a0_8deg.dat`.
+
+### Fits of several runs
+
+Compare runs that were fitted to the same data, in all panels at once.
+
+**In a new figure.** Click **+ Add**, choose a run and tick its data sets. Under the list, tick the other runs in **Fits of other runs to the same
+data**. Then use **Fill grid**, **Add to panel** or a suggested grid. Each panel gets the points once and one curve per run. A grid of
+several panels gets one legend for the whole figure.
+
+**In a finished figure.** Open **Runs in this figure**, on the left. Tick a run to draw its fits in every panel with data that it was fitted to.
+Untick it to take them away. The pen beside a run changes its name, colour and line in every panel. To change one panel only, use its **Series**.
+
+What counts as the same data:
+
+- The same file, the same channel and the same angle. If a deck uses a file more than once, the energy range has to agree too.
+- **Hollow points** mean that the run used the same file with another angle, or with points more than 1% higher or lower. Its fit
+  was made to those points, so they are drawn too, in its colour. The list says which panels, both angles and the largest difference.
+- If the app cannot tell which data set it is, it draws nothing.
+
+Good to know:
+
+- The first run is black and solid. The next ones get another colour and another line style, so that they differ in black and white too.
+- In a panel with several data sets, colour tells the data sets, and runs differ by line style only.
+- "R-matrix fit" becomes the name of the run when there are two. Names you typed stay.
+- The legend names the authors and year of the data, for example "M. Munch et al. (2020)". Data of other authors get another marker. If the
+  authors are not known it says "data".
+- 3D views, heat maps and the angle slider show one run. A residual strip shows the runs whose points are drawn.
 
 ### Axes
 
@@ -100,8 +133,17 @@ sets the panel's legend starts hidden.
 
 ### Export
 
-- **Download** saves the ticked formats. **Save to folder** writes them to a folder, together with `<name>.layout.json`.
-- **Both σ and S** writes `<name>_cross_section.*` and `<name>_s_factor.*`.
+**Export** saves the figure of the view on screen, matplotlib or Plotly, with the same choices in both.
+
+- **Formats:** tick one or more of PDF, PNG, SVG and HTML. HTML is always the interactive Plotly page, which opens without internet.
+- **Both σ and S** makes `<name>_cross_section` and `<name>_s_factor`, each in every ticked format.
+- **Legend file** adds the legend alone, `<name>_legend`, in every ticked format, or as PNG if only HTML is ticked. It has every entry once,
+  also when the figure hides its legend.
+- **Download** gives one file as it is. From two files on, it gives one zip with everything in it, and with `<name>.layout.json`, from which
+  the command line rebuilds the figure.
+- **Save to folder** writes the same files into a folder. A file of the same name there is replaced.
+
+[Plotly view](plotly-view.md#save-the-figure) says what is different in the files of Plotly.
 
 ### Handy to know
 
@@ -169,7 +211,7 @@ of widths the pairs and ℓ. Open the chain here once before you change its deck
 | **Traces** | The value of a parameter against the step, one line per walker |
 | **Likelihood** | The log probability of the walkers, the spread of χ², and the best sample |
 | **Posteriors** | The posterior of each parameter, with a table of medians, intervals and errors, and what follows from the widths: Γ_tot, branching ratios, θ̃² |
-| **Correlations** | The matrix of correlations, rank correlations or covariances. Click a cell, or a pair in the list, to see that pair. Up to 8 parameters make a corner plot |
+| **Correlations** | The matrix of correlations, rank correlations or covariances. Click a cell, or a pair in the list, and the page moves to the plot of that pair. Up to 8 parameters make a corner plot |
 | **Compare** | Up to 6 chains, one chain beside a normal fit, and the scores of the models |
 
 ### Read the verdict first
@@ -190,7 +232,8 @@ In between, the verdict is "Use with care". "No problem found" does not prove th
 
 With as many walkers as parameters or fewer, the sampler cannot reach every direction. Such a chain never gives the posterior, however long
 it runs. A walker whose likelihood is zero in any of the kept steps holds no samples there, so it is left out of everything but **Traces** and
-**Likelihood**. "Do not use yet" stands on every table and in every download. Figures say "not converged", unless you switch that off under **Figure**.
+**Likelihood**. "Do not use yet" stands on every table and in every download. Figures say "not converged", unless you switch
+that off under **Customize**, **Size and title**.
 
 ### Choices
 
@@ -199,7 +242,30 @@ it runs. A walker whose likelihood is zero in any of the kept steps holds no sam
   turns whole levels so that every sample has the signs closest to the best sample, except a level in which external capture ends. **As stored** changes nothing. See
   [Physics conventions](physics-conventions.md).
 - A width that is compatible with zero is given as an upper limit (95 %).
-- **Draw the priors** appears only when the priors in the deck give the log prior that is in the file.
+- **Prior**, under **Customize**, appears only when the priors in the deck give the log prior that is in the file.
+
+### Change how the figures look
+
+**Customize**, beside the names of the views, opens a panel at the right. It is open at first in windows of 1760 px or more. In smaller ones it
+makes the figure on the page smaller; the downloaded file keeps its size.
+
+| Section | What it changes |
+|---|---|
+| **Style** | Use a ready style (Standard, Greyscale for print, Large text for slides), or save your own under a name |
+| **Size and title** | Title, width, height, columns, resolution of a PNG, transparent background, the mark "not converged" |
+| **Text sizes** | Numbers, axis titles, names, legend and title |
+| **What is drawn** | Each thing in the figure: show or hide it. **Change** opens its colour, thickness, line and opacity |
+| **Grid and legend** | Grid lines and their look. Place, columns and frame of the legend |
+| **Texts and axes** | Your own entries in the legend, axis titles and limits. An empty box gives back the automatic one |
+
+- **What belongs to what.** The look is the same in all figures of the tab. Title and size belong to one kind of figure. Axis titles and limits
+  belong to one chain: a limit of a parameter holds in Traces, Posteriors, Compare and the plots of pairs.
+- In **Correlations**, choose at the top of the panel which of the three figures you change.
+- **Limits** are typed in the unit shown, and stay right when the unit changes. Limits that make no sense are not used, and a note says so.
+- **Texts** can have LaTeX, such as `$\Gamma_p$ (keV)`.
+- **A saved style** keeps colours, lines, text sizes and what is shown. Titles, sizes, texts, limits and the mark are not in it. Styles are
+  kept on your computer, in `state/mcmc_styles.json`.
+- The downloaded file is the figure that you see. The colours beside the tables of **Compare** are those of the figure.
 
 ### Compare
 
@@ -235,6 +301,20 @@ there, or when the output of some channels is older than the rest.
 - Your document needs `\usepackage{amsmath, multirow, hhline, makecell, booktabs, arydshln, graphicx}`. Load `arydshln` after `makecell`:
   the other way round LaTeX stops with "Undefined control sequence" or hangs.
 
+## About
+
+What the app is for, why it was made, what AZURE2 does, and what the app never does. The table at the top shows lines as AZURE2 writes them, with
+what the app adds on the same row. Its numbers are made up.
+
+Behind it, in the place of the atom, two nuclei meet, form a compound nucleus, and it breaks up, each time in another of five ways: one disc of
+either colour, a group of four, a gamma ray (the wave), or one disc and then three groups of four. It is no particular reaction. It stops while
+you work in another program, and it is a still picture if your system asks for less motion.
+
+- **Report a problem**, **Propose a change** and **See the code** open GitHub in a new browser tab. These links and the ones to AZURE2 are the
+  only things in the app that need internet.
+- **Copy BibTeX** copies the entry of the AZURE2 paper.
+- **Your version** gives the version and the build of the page. Name them when you report a problem.
+
 ## Rebuild figures from the command line
 
 Use this to refresh your figures after a new fit. Run it in the folder of the app, with its Python environment active.
@@ -251,10 +331,11 @@ python3 -m azplot.export my_nucleus.spectrum.json --formats pdf,svg
 | `--formats` | Comma list of `pdf`, `png`, `svg` and `html` (default `pdf`) |
 | `--dpi` | Resolution of PNG files (default 300) |
 | `--both` | Write a cross section and an S-factor version |
-| `--legend` | Also write the legend as a PNG of its own |
+| `--legend` | Also write the legend alone, in each format (PNG for `html`) |
 | `--out` | Output folder (default: next to each layout) |
 
-The command uses the same code as the app, so the matplotlib files are byte-identical. A layout that cannot be read or
+The command uses the same code as the app, so the files are byte-identical to those of the matplotlib view. The PDF, PNG and SVG of the
+Plotly view are drawn by the browser, so only the page can make them. A layout that cannot be read or
 drawn is reported, the others are still written, and the exit status is 1.
 
 ## Start from the application menu

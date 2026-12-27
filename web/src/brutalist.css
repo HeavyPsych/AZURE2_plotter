@@ -1,7 +1,7 @@
 /* The look of the page, dark and light: a building of raw concrete against a painted sky, after Soviet posters of the peaceful atom (about 1960
    to 1975): a few flat inks, rays cut by hand, one large amber atom. The sky (plate/rays.svg, plate/atom.svg) lies on main and
-   stands still, but in Runs; panels are concrete slabs in front of it; what takes something in (a box to type in, the chosen run) is sunk
-   into them. One ink is energy and means "on": the atom, a level, the open tab, a chosen option; another is for actions.
+   stands still, but in Runs, and in About a reaction plays in the place of the atom; panels are concrete slabs in front of it; what takes
+   something in (a box to type in, the chosen run) is sunk into them. One ink is energy and means "on": the atom, a level, the open tab, a chosen option; another is for actions.
    In the dark they are amber and brick red; in the light, where amber would be too pale, brick red and the aubergine of the
    night sky. Everything else is the same building in daylight: only the colours below differ.
    The level scheme is the facade: a concrete fin for each spin and parity, and each level a lit slit in it.
@@ -20,7 +20,7 @@
   --plot: #1b1519; --h1: #43252a; --h2: #64291f; --h3: #87311d; --h4: #a83819;
   --mark: #b93817; --mark-soft: #b938171f; --mark-line: #b93817a6;      /* boxes over the figure, which is white */
   --ember: #9c4420; --veil: #251a3699; --shadow: #0000006b; --on-brick: #fff6ec; --scale: #1b151973; --lit: #fff; --hover: var(--line);
-  --sky-rays: url("./plate/rays.svg"); --sky-atom: url("./plate/atom.svg"); --side: var(--shaft);
+  --sky-rays: url("./plate/rays.svg"); --sky-atom: url("./plate/atom.svg"); --side: var(--shaft); --disc-pale: var(--accent); --disc-red: var(--brick);
   --ui: "Archivo", "Commissioner", system-ui, sans-serif;
   --r: 0px; --bar: 58px;
   color-scheme: dark;
@@ -34,7 +34,7 @@
   --on-accent: #fff8f0; --off: #83757a; --ghost: #6f6269; --rail: #21172114; --swatch-line: #21172140; --run-ink: #573300; --on-bad: #fff;
   --plot: #fff; --h1: #f5ddd0; --h2: #efc3ac; --h3: #e8a688; --h4: #df8a66;
   --ember: #e2916c; --veil: #d9cfdc8c; --shadow: #2117212e; --on-brick: #fff; --scale: #21172138; --lit: #5e1503;
-  --sky-rays: url("./plate/rays.svg#light"); --sky-atom: url("./plate/atom.svg#light"); --side: #8d7f95;
+  --sky-rays: url("./plate/rays.svg#light"); --sky-atom: url("./plate/atom.svg#light"); --side: #8d7f95; --disc-pale: var(--ember); --disc-red: var(--accent);
   color-scheme: light;
 }
 :root[data-look="brutalist"] body { background: var(--night); }
@@ -61,6 +61,21 @@
 @keyframes turn { to { transform: rotate(360deg); } }
 /* behind the tables of the Results tab: the atom at the lower left */
 [data-look="brutalist"] main:has(.results) { --fx: calc(.94 * var(--ar)); }
+/* in About: at the upper right, beside the headline; the building stands before it. There a reaction takes the place of the atom (Reaction.jsx):
+   discs of two inks, cut out with an edge of sky. 1em is the radius of a disc, and the origin is the point where the rays start. The canvas
+   covers only the sky that the slabs and the headline leave free */
+[data-look="brutalist"] main:has(.about) { --sky-atom: none; --ar: min(16vw, 330px); --fx: calc(100vw - 1.01 * var(--ar) - 14px); --fy: calc(1.02 * var(--ar)); position: relative; overflow: clip; }
+main > .reaction ~ .page { position: relative; }
+.reaction { position: absolute; left: calc(var(--fx) - 7.6em); top: 0; width: calc(100vw - var(--fx) + 7.6em); height: 100%; font-size: calc(.16 * var(--ar)); transform-origin: 7.6em var(--fy); pointer-events: none; }
+/* a narrower window: the first floor would hide the reaction, so it plays above it, in the strip of the headline, --strip high */
+@media (max-width: 1849px) {
+  [data-look="brutalist"] main:has(.about) { --strip: calc(86px + 10.4vw); --fx: 82vw; --fy: calc(.5 * var(--strip)); }
+  .reaction { font-size: min(var(--strip) / 7.2, 3.3vw); }
+}
+@media (max-width: 1559px) {          /* and there is no sky beside the floors: the canvas ends behind the first one */
+  [data-look="brutalist"] main:has(.about) { --strip: calc(64px + 4.8vw + 2.04 * max(22px, 5.1vw)); }
+  .reaction { height: calc(var(--strip) + 3em); }
+}
 /* under a figure or a LaTeX table: the same sky, quieter, with the atom rising from the lower edge */
 [data-look="brutalist"] :is(.figure-tab, .latex-tab) > .center { background: linear-gradient(var(--veil), var(--veil)), var(--sky-rays) 50% calc(100% + 2300px) / 4600px no-repeat, var(--night); }
 [data-look="brutalist"] :is(.figure-tab, .latex-tab) > .center::before { content: ""; position: absolute; left: 50%; top: 100%; width: min(86%, 760px); aspect-ratio: 1;
@@ -68,7 +83,7 @@
 /* in Spectrum, MCMC and LaTeX it rises at the lower right: the same atom, --in from the right edge to its nucleus, and the rays go with it */
 [data-look="brutalist"] .latex-tab > .center { --in: calc(.485 * min(760px, .86 * (100vw - var(--beside, 372px)))); background-position: 0 0, right calc(var(--in) - 2300px) bottom -2300px, 0 0; }
 [data-look="brutalist"] .latex-tab > .center::before { left: calc(100% - var(--in)); }
-@media (max-width: 980px) { [data-look="brutalist"] .latex-tab { --beside: 0px; } }        /* the panels lie one below the other */
+@media (max-width: 980px) { [data-look="brutalist"] .latex-tab, [data-look="brutalist"] .mcmc-tab.with-look { --beside: 0px; } }        /* the panels lie one below the other */
 
 /* ---- slabs in front of it */
 [data-look="brutalist"] main > .page:not(.spane, :has(> .hint)), [data-look="brutalist"] :is(.figure-tab, .latex-tab) > :is(.left, .right) { background: var(--sheet); }
@@ -130,6 +145,38 @@
 [data-look="brutalist"] .scheme-col .of { display: block; }
 [data-look="brutalist"] .scheme-col .of::first-letter { text-transform: uppercase; }
 [data-look="brutalist"] .scheme-col .scheme svg { max-height: none; }
+
+/* ---- About: the headline stands on the roof, cast like the nuclide in Runs. .less is set narrow and .more wide, here and in the floors below */
+[data-look="brutalist"] .about .less { font-stretch: 62%; }
+[data-look="brutalist"] .about .more { font-stretch: 125%; }
+[data-look="brutalist"] .about h1 { --deep: .022em; font-size: clamp(22px, 5.1vw, 104px); font-weight: 900; line-height: 1.02; color: var(--cast);
+  text-shadow: 0 var(--deep) 0 var(--side), 0 calc(2 * var(--deep)) 0 var(--side), 0 calc(3 * var(--deep)) 0 var(--side), 0 calc(4 * var(--deep)) 0 var(--side); }
+[data-look="brutalist"] .about h1 .less { letter-spacing: -.012em; }
+[data-look="brutalist"] .about h1 .more { letter-spacing: -.045em; margin-left: -.05em; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-look="brutalist"] .about h1.first .less { animation: narrow 1.1s .25s cubic-bezier(.7, 0, .2, 1) backwards; }
+  [data-look="brutalist"] .about h1.first .more { animation: widen 1.1s .25s cubic-bezier(.7, 0, .2, 1) backwards; }
+}
+@keyframes narrow { from { font-stretch: 125%; letter-spacing: -.045em; } }
+@keyframes widen { from { font-stretch: 62%; letter-spacing: -.012em; } }
+[data-look="brutalist"] .about .floor { background: var(--sheet); box-shadow: 0 9px 0 var(--shaft); }
+[data-look="brutalist"] .about h2 { font-size: 22px; line-height: 1.15; }
+[data-look="brutalist"] .about th:is(.less, .more) { font-size: 25px; font-weight: 800; }
+[data-look="brutalist"] .about .changes td { font-size: 14.5px; }
+[data-look="brutalist"] .about .changes td.less { font-stretch: 75%; font-size: 15.5px; }
+[data-look="brutalist"] .about .changes td:last-child { font-stretch: 108%; font-weight: 600; }
+[data-look="brutalist"] .about .added tbody td:not(:first-child) { font-stretch: 115%; font-weight: 700; font-size: 14.5px; }
+@media (max-width: 760px) { [data-look="brutalist"] .about .added th:is(.less, .more) { font-size: 18px; } [data-look="brutalist"] .about .added tbody td:not(:first-child) { font-size: 12.5px; } }
+[data-look="brutalist"] .about .added .above { background: var(--accent); color: var(--on-accent); font-weight: 850; }
+[data-look="brutalist"] .about .path .file { background: var(--paper); }
+[data-look="brutalist"] .about .path .program { background: var(--fin); box-shadow: 0 6px 0 var(--shaft); }
+[data-look="brutalist"] .about .path .here { background: var(--accent); color: var(--on-accent); }
+[data-look="brutalist"] .about .open { background: var(--brick); color: var(--on-brick); padding-block: 46px 40px; }
+[data-look="brutalist"] .about .open h2 { font-size: clamp(27px, 4.3vw, 84px); font-weight: 900; font-stretch: 125%; letter-spacing: -.045em; line-height: 1.05; margin-bottom: 26px; }
+[data-look="brutalist"] .about .open .btn { background: none; border-color: var(--on-brick); color: var(--on-brick); padding: 7px 16px; font-weight: 750; }
+[data-look="brutalist"] .about .open .btn:is(.first, :hover) { background: var(--on-brick); color: var(--brick); }
+[data-look="brutalist"] .about .open .btn.first:hover { background: var(--brick-up); color: var(--on-brick); }
+[data-look="brutalist"] .about .open :focus-visible { outline-color: var(--on-brick); outline-offset: 3px; }
 
 /* ---- the facade */
 [data-look="brutalist"] .scheme .fin { display: inline; fill: var(--fin); stroke: var(--shaft); stroke-width: 5; }
