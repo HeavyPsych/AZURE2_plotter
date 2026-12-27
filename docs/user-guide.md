@@ -295,11 +295,13 @@ there, or when the output of some channels is older than the rest.
     for up to three levels.
   - **Flag θ² above** marks large Wigner factors, and large sums in the last row, in bold with a dagger. Clear the box for no marks.
   - **Notes under the table** adds the definitions of the Wigner factors, or what the sign of a width means.
-- Copy the `.tex` or download it. **Compile PDF preview** runs pdflatex.
+- A table of more than 40 data sets goes on over the pages (`longtable`), with the heads of its columns on each.
+- Copy the `.tex` or download it. **Compile PDF preview** runs pdflatex, and says when a table stands out of the page by more than 1 cm, and what
+  makes it smaller. The page is A4 with margins of 1.5 cm: yours may hold less.
 - If the run's output has a problem, such as a level that could not be read, it is shown above the table and written at the top of the
   `.tex` as a line that starts with `% Check:`.
-- Your document needs `\usepackage{amsmath, multirow, hhline, makecell, booktabs, arydshln, graphicx}`. Load `arydshln` after `makecell`:
-  the other way round LaTeX stops with "Undefined control sequence" or hangs.
+- Your document needs `\usepackage{amsmath, multirow, hhline, makecell, booktabs, longtable, arydshln, graphicx}`. Load `arydshln` after
+  `makecell` and `longtable`: the other way round LaTeX stops with "Undefined control sequence" or hangs.
 
 ## About
 

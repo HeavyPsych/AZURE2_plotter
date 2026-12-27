@@ -228,3 +228,74 @@ def test_fixed_decimals():
     assert latex._fixed(-102919.62, 2) == "$-102919.62$" and latex._fixed(2.16e12, 4) == r"$2.16\times10^{12}$"
     assert latex._fixed(3e-5, 4, narrow=True) == "${<}10^{-4}$" and latex._fixed(6e-5, 4, narrow=True) == "$0.0001$"
     assert latex._fixed(None, 2) == latex._fixed(float("nan"), 2) == "-"
+
+
+# ------------------------------------------------------------------ tables longer or wider than a page
+def _text(tex, tmp_path, notes=None):
+    """The words on the pages of the compiled table: what stands outside the paper is not among them"""
+    import subprocess
+    pdf, log = latex.compile_pdf(tex, notes=notes)
+    assert pdf is not None, log[-1500:]
+    (tmp_path / "t.pdf").write_bytes(pdf)
+    return subprocess.run(["pdftotext", "-layout", str(tmp_path / "t.pdf"), "-"], capture_output=True, encoding="utf-8").stdout
+
+
+def _many_sets(tmp_path, n):
+    from . import made_run as M
+    ecm = [0.5, 1.0, 1.5]
+    sets = [(M.seg(f"set{k:02d}.dat", 10 + 2 * k), M.block(ecm, 10 + 2 * k, 0.1, 0.11, 0.01)) for k in range(n)]
+    return M.made_run(tmp_path, sets)
+
+
+@needs_tex
+@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="pdftotext not installed")
+def test_a_long_table_of_data_sets_goes_on_over_the_pages(tmp_path):
+    """149 data sets: 67 of them, the totals and the caption stood below the end of the paper"""
+    tex = latex.datasets_table(_many_sets(tmp_path, 80), caption="All of them", label="tab:all")
+    text = _text(tex, tmp_path, notes := [])
+    assert [k for k in range(80) if f"set{k:02d}" not in text] == []
+    assert "all data" in text and "All of them" in text and notes == []
+    assert text.count("Source") == text.count("\f") >= 2                    # the heads of the columns are on every page
+    assert "table}" not in tex.replace("longtable}", "") and tex.count(r"\label{tab:all}") == 1
+
+
+def test_a_short_table_of_data_sets_is_an_ordinary_table(tmp_path):
+    tex = latex.datasets_table(_many_sets(tmp_path, 20))
+    assert "\\begin{table}[h!]" in tex and "{longtable}" not in tex and "\\multirow{20}{*}" in tex
+
+
+@needs_tex
+def test_a_table_that_stands_out_of_the_page_gives_a_note():
+    run = _Fake()
+    first = run._levels[0]
+    notes = []
+    latex.compile_pdf(latex.widths_table(run), notes=notes)
+    assert notes == []
+    run._levels = [dict(first, index=k, E=first["E"] + k) for k in range(30)]
+    latex.compile_pdf(latex.widths_table(run), notes=notes)
+    assert len(notes) == 1 and "wider than the page" in notes[0] and "Levels per table" in notes[0]
+    notes = []
+    latex.compile_pdf(latex.widths_table(run, per_table=4), notes=notes)
+    assert notes == []
+    ch = first["channels"][0]
+    run._levels = [dict(first, channels=[dict(ch, l=k, s=0.5) for k in range(60)])]
+    for rotate, what in ((True, "Landscape"), (False, "zero-width")):          # too many lines: fewer levels do not help
+        notes = []
+        latex.compile_pdf(latex.widths_table(run, rotate=rotate), notes=notes)
+        assert len(notes) == 1 and "too many lines" in notes[0] and what in notes[0], notes
+
+
+def test_the_notes_come_with_the_pdf(monkeypatch):
+    import json
+    import urllib.parse
+
+    from fastapi.testclient import TestClient
+
+    import server
+
+    def compile_pdf(tex, timeout=60, notes=None):
+        notes.append("too wide, γ")
+        return b"%PDF-", ""
+    monkeypatch.setattr(server.latex, "compile_pdf", compile_pdf)
+    r = TestClient(server.app).post("/api/latex/pdf", json=dict(tex="x"))
+    assert r.content == b"%PDF-" and json.loads(urllib.parse.unquote(r.headers["X-Warnings"])) == ["too wide, γ"]

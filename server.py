@@ -484,10 +484,12 @@ def export(body: dict = Body(...)):
             data = buf.getvalue()
     except Exception as e:
         _err(e)
-    head = _attachment(name)
-    if warnings:               # a header holds only Latin-1, and not much
-        head["X-Warnings"] = urllib.parse.quote(json.dumps([w[:300] for w in warnings[:10]]))
-    return Response(data, media_type=MIME[name.rsplit(".", 1)[1]], headers=head)
+    return Response(data, media_type=MIME[name.rsplit(".", 1)[1]], headers={**_attachment(name), **_warnings_header(warnings)})
+
+
+def _warnings_header(warnings):
+    """A header holds only Latin-1, and not much"""
+    return {"X-Warnings": urllib.parse.quote(json.dumps([w[:300] for w in warnings[:10]]))} if warnings else {}
 
 
 @app.post("/api/export/save")
@@ -592,10 +594,11 @@ def make_latex(body: dict = Body(...)):
 
 @app.post("/api/latex/pdf")
 def latex_pdf(body: dict = Body(...)):
-    pdf, log = latex.compile_pdf(body["tex"])
+    notes = []
+    pdf, log = latex.compile_pdf(body["tex"], notes=notes)
     if pdf is None:
         return JSONResponse(dict(error="pdflatex failed", log=log), status_code=422)
-    return Response(pdf, media_type="application/pdf")
+    return Response(pdf, media_type="application/pdf", headers=_warnings_header(notes))
 
 
 # ------------------------------------------------------------------ layouts

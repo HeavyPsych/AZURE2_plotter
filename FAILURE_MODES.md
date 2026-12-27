@@ -3,6 +3,11 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **LaTeX tables ended below or beside the paper, without a word** (2026-12-27, bug hunt).
+  - Symptom: of 149 data sets the PDF showed 82, without the totals and the caption. Level tables with all levels stood up to 49 cm out of the page.
+  - Cause: a `table` never goes on over a page, and a warning of LaTeX that a float is too large was not passed on.
+  - Fix: more than 40 data sets make a `longtable`. For the other tables the preview says what stands out, and by how much. In landscape too many
+    lines make the box too wide and not too high, and fewer levels do not help against that, so the two have different messages.
 - **`start.sh` did not see its own server on a computer with a proxy, or without curl** (2026-12-27, bug hunt).
   - Symptom: "The server did not answer within 20 s", while it ran. `status` said "not running" and `stop` stopped nothing.
   - Cause: curl sent the question for 127.0.0.1 to the proxy of `http_proxy`. Without curl nothing was asked, and nothing said so.

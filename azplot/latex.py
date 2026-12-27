@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -15,8 +16,10 @@ import tempfile
 from . import physics
 from .tex import tex_source
 
-# arydshln must come after makecell (which loads array): the other way round LaTeX stops or hangs on the first table
-PACKAGES = r"\usepackage{amsmath, multirow, hhline, makecell, booktabs, arydshln, graphicx}"
+# arydshln must come after makecell (which loads array) and longtable: the other way round LaTeX stops or hangs on the first table
+PACKAGES = r"\usepackage{amsmath, multirow, hhline, makecell, booktabs, longtable, arydshln, graphicx}"
+LONG = 40                # a table of data sets with more lines goes on over the pages
+OUT = 28.0               # points (1 cm) that a table may stand out of the text before the user is told: the margin is 1.5 cm
 WIDTH_UNITS = {"eV": 1e6, "keV": 1e3, "MeV": 1.0}
 
 
@@ -341,10 +344,15 @@ def datasets_table(run, caption="Data sets included in the fit", label="tab:data
            "chi2": lambda s: (s["channel"], -s["chi2"] / s["n"]),
            "deck": lambda s: s["order"]}[sort]
     rows.sort(key=key)
-    L = ["\\begin{table}[h!]\n\\centering\n\\small\n\\renewcommand{\\arraystretch}{1.2}\n",
-         "\\begin{tabular}{llcccc}\n\\hline\n",
-         "Channel & Source & $\\theta_\\mathrm{lab}$ ($^\\circ$) & $E_\\mathrm{lab}$ (MeV) & $N$ & "
-         "$\\chi^2/N$ \\\\\n\\hline\\hline\n"]
+    long = len(rows) > LONG
+    head = ("\\hline\nChannel & Source & $\\theta_\\mathrm{lab}$ ($^\\circ$) & $E_\\mathrm{lab}$ (MeV) & $N$ & "
+            "$\\chi^2/N$ \\\\\n\\hline\\hline\n")
+    if long:                 # a longtable takes no \multirow over the end of a page: the channel stands on its first line
+        L = ["{\\small\n\\renewcommand{\\arraystretch}{1.2}\n\\begin{longtable}{llcccc}\n", head, "\\endhead\n",
+             "\\hline\n\\multicolumn{6}{r}{\\footnotesize continued on the next page}\n\\endfoot\n",
+             f"\\hline\n\\caption{{{caption}}}\n\\label{{{label}}}\n\\endlastfoot\n"]
+    else:
+        L = ["\\begin{table}[h!]\n\\centering\n\\small\n\\renewcommand{\\arraystretch}{1.2}\n\\begin{tabular}{llcccc}\n", head]
     groups = []
     for s in rows:
         if not groups or groups[-1][0] != s["channel"]:
@@ -353,7 +361,7 @@ def datasets_table(run, caption="Data sets included in the fit", label="tab:data
     for gi, (ch, ss) in enumerate(groups):
         for k, s in enumerate(ss):
             name = _pair_label(ss[0]["channel_tex"])
-            chcell = (f"\\multirow{{{len(ss)}}}{{*}}{{{name}}}" if len(ss) > 1 else name) if k == 0 else ""
+            chcell = (f"\\multirow{{{len(ss)}}}{{*}}{{{name}}}" if len(ss) > 1 and not long else name) if k == 0 else ""
             src = tex_escape(s["source"] or s["file"])
             ang = f"{s['angle']:g}" if s["isdiff"] == 1 else \
                 f"{s['angle']:g} (c.m.)" if s["isdiff"] in (4, 7, 8) else "--"
@@ -366,12 +374,12 @@ def datasets_table(run, caption="Data sets included in the fit", label="tab:data
             L.append("\\hline\n")
     tot = sum(s["chi2"] for s in rows); n = sum(s["n"] for s in rows)
     L.append(f"\\hline\\hline\n\\multicolumn{{4}}{{r}}{{all data}} & {n} & {fmt_num(tot / max(n, 1), 3)} \\\\\n")
-    L.append(f"\\hline\n\\end{{tabular}}\n\\caption{{{caption}}}\n\\label{{{label}}}\n\\end{{table}}\n")
+    L.append("\\end{longtable}\n}\n" if long else
+             f"\\hline\n\\end{{tabular}}\n\\caption{{{caption}}}\n\\label{{{label}}}\n\\end{{table}}\n")
     return _wrap(["".join(L)])
 
 
 def _slug(tag):
-    import re
     return re.sub(r"-+", "-", "".join(c if c.isalnum() else "-" for c in tag)).strip("-")
 
 
@@ -381,8 +389,28 @@ def _wrap(blocks):
 
 
 # ------------------------------------------------------------------ compile
-def compile_pdf(tex_body, timeout=60):
-    """Compile in a minimal document. Returns (pdf_bytes or None, log_tail)."""
+def _stands_out(doc, log):
+    """What to tell the user about tables that are larger than the page, from what LaTeX wrote."""
+    lines, wide, high = doc.split("\n"), {}, [float(v) for v in re.findall(r"Float too large for page by ([\d.]+)pt", log)]
+    for v, a, b in re.findall(r"Overfull \\hbox \(([\d.]+)pt too wide\) in paragraph at lines (\d+)--(\d+)", log):
+        # a turned table is a box: around it, too wide means that the table has too many lines, and inside it too many columns
+        turned = any("\\rotatebox" in ln for ln in lines[int(a) - 1:int(b)])
+        wide.setdefault(turned, []).append(float(v))
+    cm = lambda v: f"{max(v) / 28.4528:.1f} cm"
+    out = []
+    if max(wide.get(False, [0])) > OUT:
+        out.append(f"A table is {cm(wide[False])} wider than the page. Set a smaller number under Levels per table.")
+    if max(wide.get(True, [0])) > OUT:
+        out.append(f"A table has too many lines for a page in landscape, by {cm(wide[True])}. Switch Landscape off and set a smaller number "
+                   "under Levels per table, or leave out the γ or zero-width channels.")
+    if max(high, default=0) > OUT:
+        out.append(f"A table has too many lines for the page, by {cm(high)}. Leave out the γ or zero-width channels.")
+    return out
+
+
+def compile_pdf(tex_body, timeout=60, notes=None):
+    """Compile in a minimal document. Returns (pdf_bytes or None, log_tail). notes: a list that gets what the user should know about
+    the pages, such as a table that stands out of them."""
     exe = shutil.which("pdflatex")
     if not exe:
         return None, "pdflatex not found"
@@ -394,14 +422,19 @@ def compile_pdf(tex_body, timeout=60):
             f.write(doc)
         try:
             # the .tex can come from the page: no shell escape, and TeX may only open files in its temp dir
-            env = dict(os.environ, openin_any="p", openout_any="p")
-            p = subprocess.run([exe, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "t.tex"],
-                               cwd=d, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, env=env)
+            env = dict(os.environ, openin_any="p", openout_any="p", max_print_line="1000")
+            for _ in range(4):       # a longtable learns the widths of its columns from the run before
+                p = subprocess.run([exe, "-no-shell-escape", "-interaction=nonstopmode", "-halt-on-error", "t.tex"],
+                                   cwd=d, capture_output=True, encoding="utf-8", errors="replace", timeout=timeout, env=env)
+                if "{longtable}" not in tex_body or "Rerun" not in (p.stdout or "") or p.returncode:
+                    break
         except subprocess.TimeoutExpired:
             return None, "pdflatex timed out"
         pdf = os.path.join(d, "t.pdf")
         log = (p.stdout or "")[-3000:]
         if p.returncode != 0 or not os.path.exists(pdf):
             return None, log
+        if notes is not None:
+            notes += _stands_out(doc, p.stdout or "")
         with open(pdf, "rb") as fh:
             return fh.read(), log

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { getJSON, postJSON, sendJSON, downloadBlob, downloadText } from "./api.js";
+import { getJSON, postJSON, postBlob, downloadBlob, downloadText } from "./api.js";
 import { useLocalStorage } from "./hooks.js";
 import { chosenChannels, tickChannel } from "./latexChoice.js";
 import { Btn, Check, ErrorBox, Num, Row, Section, Problems, Sel, Text, fmt, times } from "./ui.jsx";
@@ -25,7 +25,7 @@ export default function LatexTab({ runs }) {
   const [chosen, setChosen] = useState(null); // null = all levels
   const [tex, setTex] = useState("");
   const [problems, setProblems] = useState([]);
-  const [pdfUrl, setPdfUrl] = useState(null);
+  const [pdf, setPdf] = useState(null);                 // { url, blob, warnings }: the compiled table, and what does not fit its page
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(null);
   const id = runs.some((r) => r.id === runId) ? runId : runs[0]?.id;
@@ -35,14 +35,14 @@ export default function LatexTab({ runs }) {
 
   useEffect(() => {
     setLevels(null); setChosen(null); setChannels([]);
-    setTex(""); setProblems([]); setPdfUrl(null); setErr(null);       // the table on screen was made from the run chosen before
+    setTex(""); setProblems([]); setPdf(null); setErr(null);       // the table on screen was made from the run chosen before
     if (!id) return undefined;
     let live = true;                            // a late answer of the run chosen before is not this run's
     getJSON(`/api/runs/${id}/levels?observed=0`).then((r) => { if (live) setLevels(r.levels || []); }).catch(() => { if (live) setLevels([]); });
     getJSON(`/api/runs/${id}/segments`).then((r) => { if (live) setChannels([...new Set(r.segments.map((s) => s.channel))]); }).catch(() => {});
     return () => { live = false; };
   }, [id]);
-  useEffect(() => () => pdfUrl && URL.revokeObjectURL(pdfUrl), [pdfUrl]);
+  useEffect(() => () => pdf && URL.revokeObjectURL(pdf.url), [pdf]);
 
   const split = o.e_split;
   const groups = useMemo(() => {
@@ -56,16 +56,15 @@ export default function LatexTab({ runs }) {
       const options = table === "datasets" ? { ...o, channels: ticked, channels_run: undefined } : { ...o, levels: chosen };
       const r = await postJSON("/api/latex", { run: id, table, options });
       setTex(r.tex); setProblems(r.problems || []);
-      setPdfUrl(null);
+      setPdf(null);
     } catch (e) { setErr(e); }
     setBusy(null);
   };
   const compile = async () => {
     setBusy("pdf"); setErr(null);
     try {
-      const res = await sendJSON("/api/latex/pdf", { tex });
-      const blob = await res.blob();
-      setPdfUrl(URL.createObjectURL(blob));
+      const { blob, warnings } = await postBlob("/api/latex/pdf", { tex });
+      setPdf({ url: URL.createObjectURL(blob), blob, warnings });
     } catch (e) { setErr(e); }
     setBusy(null);
   };
@@ -148,14 +147,14 @@ export default function LatexTab({ runs }) {
           <Btn onClick={() => navigator.clipboard.writeText(tex)} disabled={!tex}>Copy</Btn>
           <Btn onClick={() => downloadText(tex, `${o.label?.replace(/[^\w-]+/g, "_") || table}.tex`, "application/x-tex")} disabled={!tex}>Download .tex</Btn>
           <Btn onClick={compile} disabled={!tex} busy={busy === "pdf"}>Compile PDF preview</Btn>
-          {pdfUrl && <Btn onClick={() => fetch(pdfUrl).then((r) => r.blob()).then((b) => downloadBlob(b, `${table}.pdf`))}>Download PDF</Btn>}
-          <span className="dim">Preamble needs: amsmath, multirow, hhline, makecell, booktabs, arydshln, graphicx (arydshln after makecell)</span>
+          {pdf && <Btn onClick={() => downloadBlob(pdf.blob, `${table}.pdf`)}>Download PDF</Btn>}
+          <span className="dim">Preamble needs: amsmath, multirow, hhline, makecell, booktabs, longtable, arydshln, graphicx (arydshln after makecell and longtable)</span>
         </div>
-        <Problems list={problems} />
+        <Problems list={[...problems, ...(pdf?.warnings || [])]} />
         <div className="latex-split">
           <textarea className="tex" value={tex} onChange={(e) => setTex(e.target.value)} spellCheck={false}
             placeholder="Choose options on the left and press Generate. You can edit the text before compiling." />
-          {pdfUrl && <iframe title="pdf" className="pdf" src={pdfUrl} />}
+          {pdf && <iframe title="pdf" className="pdf" src={pdf.url} />}
         </div>
       </ScrollPane>
     </div>
