@@ -342,7 +342,7 @@ def compare(a: str, b: str):
     segs = []
     for k in [*ma, *(k for k in mb if k not in ma)]:         # those of run A, then those that only run B has
         s, t = ma.get(k), mb.get(k)
-        segs.append(dict({f: (s or t)[f] for f in ("channel", "label", "angle", "isdiff", "source", "file")},
+        segs.append(dict({f: (s or t)[f] for f in ("channel", "label", "angle", "isdiff", "dist", "theta_range", "source", "file")},
                          place=places.get(k[1:3]), n_a=s["n"] if s else None, chi2n_a=per_n(s), n_b=t["n"] if t else None, chi2n_b=per_n(t)))
     same = lambda c, d: (of_b(c["R"]), c["l"], c.get("mult"), c["s"]) == (d["R"], d["l"], d.get("mult"), d["s"])
     value = lambda c: None if c is None else c["width"] if c["width"] is not None else c["anc"]

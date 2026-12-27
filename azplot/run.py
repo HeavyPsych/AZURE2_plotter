@@ -177,7 +177,7 @@ class Run:
         return value
 
     def _segment_name(self, s, test):
-        where = f" {s.amin:g}°" if test and s.isdiff in (1, 5, 7, 8) else f" {s.angle:g}°" if s.isdiff in (1, 4, 7, 8) else ""
+        where = f" {s.amin:g}°" if test and s.isdiff in (1, 5, 7, 8) else f" {s.angles}" if s.isdiff in (1, 4, 7, 8) else ""
         return f"{self.pair_info(s.exit)['short']} test segment {s.index}{where}" if test \
             else f"{os.path.basename(s.raw_path)}{where}"
 

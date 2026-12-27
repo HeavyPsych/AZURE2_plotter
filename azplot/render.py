@@ -244,8 +244,8 @@ def same_set(run, order, other, mine=None, theirs=None):
         return None                              # no fit to draw
     why = []
     if turned:
-        frame = lambda x: f"{x['angle']:g}°" + (" c.m." if x["isdiff"] in (4, 7, 8) else "")
-        why.append(f"{frame(t)} in its deck, not {frame(s)}")
+        frame = lambda r, x: (r.block(x["order"])[1].angles if x.get("dist") else f"{x['angle']:g}°") + (" c.m." if x["isdiff"] in (4, 7, 8) else "")
+        why.append(f"{frame(other, t)} in its deck, not {frame(run, s)}")
     apart = _points_apart(a, b) if a is not None and a.shape[1] >= 9 else None
     if apart:
         why.append(apart)

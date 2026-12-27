@@ -79,6 +79,11 @@ class DataSegment:
     def angle(self) -> float:
         return round(0.5 * (self.amin + self.amax), 9)       # 67.865, not 67.86500000000001
 
+    @property
+    def angles(self) -> str:
+        """For messages: 150°, or 10 to 170°. A narrow window, 66.5 to 68.5, is how decks say 67.5."""
+        return f"{self.amin:g} to {self.amax:g}°" if self.amax - self.amin > 10 else f"{self.angle:g}°"
+
 
 @dataclass
 class TestSegment:

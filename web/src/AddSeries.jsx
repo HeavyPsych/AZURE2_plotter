@@ -74,7 +74,7 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
                 {list.map((s) => (
                   <tr key={s.order} className={picked.includes(s.order) ? "picked" : ""} onClick={() => toggle(s.order)}>
                     <td><input type="checkbox" readOnly checked={picked.includes(s.order)} /></td>
-                    <td>{s.order}</td><td>{s.channel}</td><td>{angleText(s)}</td>
+                    <td>{s.order}</td><td>{s.channel}</td><td className="theta">{angleText(s)}</td>
                     <td className="src" title={`${s.source || ""}\n${s.file}`}>{s.source || s.file}</td><td>{s.n}</td>
                     <td>{s.chi2n != null ? fmt(s.chi2n, 3) : "–"}</td>
                   </tr>

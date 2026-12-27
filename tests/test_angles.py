@@ -249,3 +249,25 @@ def test_an_empty_panel_does_not_take_the_common_x_label_away(run):
         assert "deg" in fig._supxlabel.get_text() and not any("common x label" in w for w in meta["warnings"])
     fig, info = plotly_fig.build_plotly(lay, {"r": run}.get)
     assert [a for a in fig["layout"]["annotations"] if "deg" in a["text"]] and not any("common x label" in w for w in info["warnings"])
+
+
+def test_compare_shows_the_measured_angles_of_a_distribution(run, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    import server
+    one = M.made_run(tmp_path / "one", [(M.seg("lab90.dat", 90), at(90))])
+    monkeypatch.setattr(server, "registry_run", lambda k: (None, dict(a=run, b=one, c=run)[k]))
+    for b, only_a in (("b", True), ("c", False)):
+        rows = {r["file"]: r for r in TestClient(server.app).get(f"/api/compare?a=a&b={b}", headers={"host": "127.0.0.1"}).json()["segments"]}
+        r = rows["Author2001_AD1.dat"]
+        assert r["dist"] and r["theta_range"] == pytest.approx([16.4, 166.8]) and (r["n_b"] is None) == only_a
+        assert not rows["lab90.dat"]["dist"] and rows["lab90.dat"]["theta_range"] is None
+
+
+def test_messages_give_the_angles_of_the_deck_not_their_middle(tmp_path):
+    a, b = (M.made_run(tmp_path / k, [(ad("a.dat", *lim), dist(1.95)), (M.seg("b.dat", 60), at(60))]) for k, lim in (("a", (10, 170)), ("b", (5, 175.5))))
+    assert a._segment_name(a.block(1)[1], False) == "a.dat 10 to 170°" and a._segment_name(a.block(2)[1], False) == "b.dat 60°"
+    c = M.made_run(tmp_path / "c", [(ad("a.dat", 5, 145), dist(1.95, TH[:-1])), (M.seg("b.dat", 60), at(60))])
+    assert "5 to 145° c.m. in its deck, not 10 to 170° c.m." in render.same_set(a, 1, c)["why"]
+    assert render.same_set(a, 2, c)["same"]
+    near = M.made_run(tmp_path / "near", [(ad("a.dat", 66.5, 68.5), at(67.5))])
+    assert near._segment_name(near.block(1)[1], False) == "a.dat 67.5°"
