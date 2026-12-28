@@ -67,14 +67,38 @@ def test_the_latex_table_gives_the_measured_angles_and_one_energy(run):
     assert rows == ["60 0.434--2.168", "90 0.434--2.168", "90 (c.m.) 0.434--2.168", "65 to 166.8 (c.m.) 1.500", "16.4 to 166.8 (c.m.) 1.949"]
 
 
-def test_the_sets_of_one_source_stand_once_in_a_legend(run):
-    lay = render.normalize(M.panel(1, 2))
-    lay["figure"]["legend"]["mode"] = "panel"
-    data = [s for s in lay["panels"][0]["series"] if s["kind"] == "data"]
-    for s, g in zip(data, run.segments()[0]):
-        s.update(label=g["label"], color="#E69F00")
+ELAB = r"p0 Author (2001), $E_\mathrm{lab} = %s$ MeV"
+
+
+def test_the_legend_name_has_the_authors_and_the_energy(run, tmp_path):
+    s = run.segments()[0]
+    assert [g["legend"] for g in s] == [ELAB % "1.95", ELAB % "1.50", *(g["label"] for g in s[2:])]
+    assert [g["elab"] for g in s] == [pytest.approx(1.949), pytest.approx(1.5), None, None, None]
+    # two measurements of one year at one energy would have the same name: there the file tells them apart
+    twice = M.made_run(tmp_path / "2", [(ad(f), dist(e)) for f, e in (("Author2001_AD1.dat", 1.95), ("Author2001b_AD1.dat", 1.95), ("Author2001_AD2.dat", 2.5), ("x_1.dat", 3))])
+    assert [g["legend"].replace(r"$E_\mathrm{lab} = ", "$") for g in twice.segments()[0]] == [
+        "p0 Author2001_AD1.dat, $1.95$ MeV", "p0 Author2001b_AD1.dat, $1.95$ MeV", "p0 Author (2001), $2.50$ MeV", "p0 x_1.dat, $3.00$ MeV"]
+
+
+def _legend(run, mode, panels):
+    """Names in the legend per panel; panels: (corner text, is it shown, [(segment, colour)], title)"""
+    lay = render.normalize(dict(figure=dict(rows=1, cols=len(panels), legend=dict(mode=mode)), panels=[
+        dict(row=0, col=c, title=title, text=dict(s=text, show=show), series=[dict(run="r", kind="data", segment=n, label=run.segments()[0][n - 1]["legend"], color=color, marker="o")
+             for n, color in sets]) for c, (text, show, sets, *more) in enumerate(panels) for title in [more[0] if more else ""]]))
     render.one_per_source(lay, {"r": run}.get)
-    assert [(s["label"], s["in_legend"]) for s in lay["panels"][0]["series"] if s["kind"] == "data"] == [("Author (2001)", True), ("Author (2001)", False)]
+    return [[s["label"] if s["in_legend"] else None for s in p["series"]] for p in lay["panels"]]
+
+
+def test_a_shared_legend_entry_never_loses_the_energy_of_a_distribution(run):
+    a, b, one, red = ELAB % "1.95", ELAB % "1.50", "Author (2001)", "#E69F00"
+    corner = lambda e: r"$E_\mathrm{lab} = %s$ MeV" % e
+    for mode in ("figure", "panel"):
+        assert _legend(run, mode, [("", True, [(1, red), (2, red)])]) == [[a, b]]                                    # the same look: only the names tell them apart
+        assert _legend(run, mode, [(corner("1.95"), True, [(1, red), (2, red)])]) == [[a, b]]
+    assert _legend(run, "figure", [(corner("1.95"), True, [(1, red)]), (corner("1.50"), True, [(2, red)])]) == [[one], [one]]        # each corner says it
+    assert _legend(run, "figure", [("1.95 MeV", True, [(1, red)]), ("", True, [(2, red)], "p0 at 1.5 MeV")]) == [[one], [one]]     # own words, or a title
+    assert _legend(run, "figure", [(corner("1.95"), False, [(1, red)]), (corner("1.50"), False, [(2, red)])]) == [[a], [b]]     # hidden
+    assert _legend(run, "figure", [("(a)", True, [(1, red)]), ("(b)", True, [(2, red)])]) == [[a], [b]]
 
 
 # ------------------------------------------------------------------ the views of a channel: one curve for each angle
@@ -217,6 +241,7 @@ def test_calculated_curves_over_the_angles_of_one_energy(tmp_path):
     run = M.made_run(tmp_path, [(ad("a.dat"), dist(1.95)), (ad("b.dat"), dist(1.5))], tests=tests,
                      extraps={(1, 1): [ext(np.full(33, 1.95 / LAB), fine, 0.3 + 0.1 * np.cos(np.radians(fine))), ext(np.linspace(0.5, 1.7, 13) / LAB, 90, 0.2)]})
     assert [t["dist"] for t in run.extrap_blocks()] == [True, False] and "(1.95 MeV lab)" in run.extrap_blocks()[0]["label"]
+    assert [t["elab"] for t in run.extrap_blocks()] == [1.95, None]
     for points, lines, _, _, warnings in M.drawn(against_angle(1, 2, extrap=dict(show=True)), run):
         assert sorted(len(l[0]) for l in lines) == [7, 7, 33] and len(warnings) == 1 and "b.dat 1.50 MeV" in warnings[0] and "energy" in warnings[0], warnings
     for points, lines, _, _, warnings in M.drawn(against_angle(dict(kind="extrap", test=1, label="x"), dict(kind="extrap", test=2, label="y")), run):
@@ -271,3 +296,14 @@ def test_messages_give_the_angles_of_the_deck_not_their_middle(tmp_path):
     assert render.same_set(a, 2, c)["same"]
     near = M.made_run(tmp_path / "near", [(ad("a.dat", 66.5, 68.5), at(67.5))])
     assert near._segment_name(near.block(1)[1], False) == "a.dat 67.5°"
+
+
+def test_the_plotly_legend_does_not_lie_on_the_energy_in_the_corner(run):
+    def place(loc="best", **text):
+        lay = against_angle(1, text=text, legend=dict(loc=loc))
+        L = plotly_fig.build_plotly(lay, {"r": run}.get)[0]["layout"]["legend"]
+        return L["xanchor"], L["yanchor"]
+    corner = r"$E_\mathrm{lab} = 1.95$ MeV"
+    assert place(s=corner) == ("left", "top") and place(s=corner, x=0.05, ha="left") == ("right", "top") and place(s=corner, y=0.05, va="bottom") == ("right", "top")
+    assert place(s="") == place(s=corner, show=False) == ("right", "top")                      # as before
+    assert place("upper right", s=corner) == ("right", "top")                                  # chosen by the user

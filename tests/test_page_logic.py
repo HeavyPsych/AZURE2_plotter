@@ -654,6 +654,34 @@ def test_the_axis_and_the_corner_text_that_suit_the_data_sets():
     assert got["energy"] == got["corner"][0]
 
 
+def test_the_energy_of_a_distribution_stands_beside_its_name():
+    """In + Add, in the list of series (data, fit, band, calculated curve) and in the cells of the grid"""
+    got = js("layout.js", SETS + """
+      const T = { index: 4, isdiff: 5, dist: true, elab: 2, label: "p0 extrap 1-179° c.m. (2 MeV lab)" }, U = { index: 5, isdiff: 1, dist: false, elab: null, label: "p0 extrap 90° (1-2 MeV lab)" };
+      const segs = { r: { segments: [D(1.949), A(150), I], extrap: [T, U] } }, S = (kind, o) => ({ run: "r", kind, ...o });
+      const all = [S("data", { segment: 1 }), S("fit", { segment: 1 }), S("band", { segment: 1, test: null }), S("extrap", { test: 4 }), S("band", { test: 4 }),
+        S("data", { segment: 2 }), S("extrap", { test: 5 }), S("fit", { segment: 9 }), { run: "gone", kind: "data", segment: 1 }];
+      return { text: [D(1.949), T, U, A(150), I, undefined].map(m.energyTag), series: all.map((s) => m.energyTag(m.setOf(s, segs))),
+        cells: [[0, 1], [0, 3], [5], []].map((k) => m.cellEnergy(k.map((i) => all[i]), segs)),
+        column: [D(1.949), A(150), I, { ...A(90), elab_range: [2.4, 2.4001] }].map(m.energyColumn) };""")
+    assert got["text"] == ["1.95 MeV", "2.00 MeV", "", "", "", ""]
+    assert got["series"] == ["1.95 MeV"] * 3 + ["2.00 MeV"] * 2 + [""] * 4
+    assert got["cells"] == ["1.95 MeV", "2 energies", "", ""]
+    assert got["column"] == ["1.95", "0.50 to 2.00", "", "2.40"]
+
+
+def test_a_name_beside_its_energy_does_not_say_it_twice():
+    got = js("layout.js", r"""return ["p0 Author (2001), $E_\\mathrm{lab} = 2.20$ MeV", "p0 Author2001_AD2.2MeV.dat 2.20 MeV", "p0 a.dat 150°", "my own name", "2.20 MeV", null].map((l) => m.nameBesideEnergy(l, "2.20 MeV"))
+      .concat(m.nameBesideEnergy("p0 a.dat 2.20 MeV", ""), m.nameBesideEnergy("p0 a.dat 2.20 MeV", "3.00 MeV"));""")
+    assert got == ["p0 Author (2001)", "p0 Author2001_AD2.2MeV.dat", "p0 a.dat 150°", "my own name", "2.20 MeV", None, "p0 a.dat 2.20 MeV", "p0 a.dat 2.20 MeV"]
+
+
+def test_a_calculated_curve_over_the_angles_is_named_by_its_energy():
+    got = js("layout.js", """const meta = { palette: ["#000000", "#E69F00"], defaults: { series: {} } }, X = { ls: "--", lw: 2, color: null, label: "R-matrix" };
+      return [{ index: 1, dist: true, elab: 2.2, label: "p0 extrap 1-179° c.m. (2.2 MeV lab)" }, { index: 2, label: "p0 extrap 150° (1-2 MeV lab)" }].map((t) => m.extrapSeries(meta, [], "r", t, X).label);""")
+    assert got == [r"R-matrix $E_\mathrm{lab} = 2.20$ MeV", "R-matrix 150°"]
+
+
 def test_a_panel_takes_the_axis_of_what_it_gets():
     """A copy of a panel against energy that gets a distribution goes to the angle, and back; limits, log scale and title of the other axis are dropped"""
     got = js("layout.js", SETS + """

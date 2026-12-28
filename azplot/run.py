@@ -232,7 +232,7 @@ class Run:
             seg = dict(index=s.index, order=gidx, entrance=s.entrance, exit=s.exit, channel=name, place=places.index((name, s.entrance, s.exit)),
                        channel_tex=self.channel_tex(s.entrance, s.exit), isdiff=s.isdiff, ratio=s.ratio, angle=s.angle, file=base, path=s.path,
                        source=source, who=source_name(source, base), label=name + rest + (f" {s.angle:g}°" if s.isdiff == 1 else ""), old_label=old, stem=name + rest,
-                       dist=dist, theta_range=[float(block[:, 2].min()), float(block[:, 2].max())] if dist else None,
+                       dist=dist, theta_range=[float(block[:, 2].min()), float(block[:, 2].max())] if dist else None, elab=None,
                        emin_lab=s.emin, emax_lab=s.emax,
                        n=None if block is None else int(block.shape[0]),
                        ncol=None if block is None else int(block.shape[1]))
@@ -242,8 +242,9 @@ class Run:
                 elab = block[:, 0] * kin.lab_factor
                 seg["elab_range"] = [float(elab.min()), float(elab.max())]
                 if dist:                                     # the middle of its angles says nothing, its energy does
-                    seg["label"] = f"{seg['stem']} {elab.mean():.2f} MeV"
+                    seg.update(elab=float(elab.mean()), label=f"{seg['stem']} {elab.mean():.2f} MeV")
             out.append(seg)
+        _legend_names(out)
         for key in sorted({(t.entrance, t.exit) for t in self.deck.active_test_segments() if t.isdiff != 3}):
             said = self.problem(key, "extrap")
             if said:
@@ -271,7 +272,7 @@ class Run:
                 span = f"{t.amin:g}" + (f"-{t.amax:g}" if t.amax > t.amin else "")
                 ang = f" {span}°" + ("" if t.isdiff == 1 else " c.m.")
             dist = is_distribution(b)
-            res.append(dict(index=t.index, entrance=t.entrance, exit=t.exit, channel=name, dist=dist,
+            res.append(dict(index=t.index, entrance=t.entrance, exit=t.exit, channel=name, dist=dist, elab=t.emin if dist else None,
                             isdiff=t.isdiff, ratio=t.ratio, angle=t.amin, astep=t.astep, n=int(b.shape[0]),
                             label=f"{name} extrap{ang} ({f'{t.emin:g}' if dist else f'{t.emin:g}-{t.emax:g}'} MeV lab)",
                             mtime=os.path.getmtime(fname),
@@ -422,6 +423,19 @@ def pair_levels(la, lb, most=SAME_LEVEL):
 
 
 ONE_ENERGY = 0.001           # MeV: an angular distribution has all its points at one energy
+
+
+def _legend_names(segs):
+    """legend: the name of a data set in a figure. That of an angular distribution has its authors and its energy, or the data file where two
+    of one year have the same energy; the others have their label."""
+    name = lambda g: (f"{g['channel']} {g['who']}" if g["who"] else g["stem"], f"{g['elab']:.2f}")
+    names = [name(g) for g in segs if g["elab"] is not None]
+    for g in segs:
+        g["legend"] = g["label"]
+        if g["elab"] is not None:
+            who, energy = name(g)
+            who = who if names.count((who, energy)) == 1 else f"{g['channel']} {g['file']}"
+            g["legend"] = f"{who}, $E_\\mathrm{{lab}} = {energy}$ MeV"
 
 
 def is_distribution(b):

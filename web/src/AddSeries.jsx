@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import GridSuggestions from "./GridSuggestions.jsx";
 import { useLocalStorage } from "./hooks.js";
 import { OtherRuns, useSameData } from "./RunFits.jsx";
-import { angleText, aroundCell, diffAngle, segmentTies, suggestGrids } from "./layout.js";
+import { angleText, aroundCell, diffAngle, energyColumn, segmentTies, suggestGrids } from "./layout.js";
 import { Btn, Check, Row, Sel, fmt, useSort } from "./ui.jsx";
 
 export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, onFill, onClose }) {
@@ -24,7 +24,7 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
   const info = segs[runId];
   const channels = useMemo(() => [...new Set((info?.segments || []).map((s) => s.channel))], [info]);
   const rows = useMemo(() => (info?.segments || []).map((s) => ({
-    ...s, theta: diffAngle(s), src: s.source || s.file, chi2n: s.chi2 != null ? s.chi2 / s.n : null })), [info]);
+    ...s, theta: diffAngle(s), energy: s.elab_range?.[0] ?? null, src: s.source || s.file, chi2n: s.chi2 != null ? s.chi2 / s.n : null })), [info]);
   // the order of the list is also the order in which the series and the panels are added
   const [sorted, th] = useSort(rows, "order", useLocalStorage("azplot.addSort", { key: "order", dir: 1 }), segmentTies);
   const list = useMemo(() => sorted.filter((s) =>
@@ -66,7 +66,7 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
                   <th><input type="checkbox" checked={list.length > 0 && list.every((s) => picked.includes(s.order))}
                     onChange={(e) => setPicked(e.target.checked ? [...new Set([...picked, ...list.map((s) => s.order)])]
                       : picked.filter((o) => !list.some((s) => s.order === o)))} /></th>
-                  {th("order", "#", "deck order")}{th("channel", "ch")}{th("theta", "θ", "emission angle in the lab, or in the centre of mass (c.m.); for an angular distribution the angles that were measured")}
+                  {th("order", "#", "deck order")}{th("channel", "ch")}{th("energy", <>E<sub>lab</sub></>, "energy in the lab, in MeV: of an angular distribution, or the range of the others")}{th("theta", "θ", "emission angle in the lab, or in the centre of mass (c.m.); for an angular distribution the angles that were measured")}
                   {th("src", "source")}{th("n", "N")}{th("chi2n", "χ²/N")}
                 </tr>
               </thead>
@@ -74,7 +74,7 @@ export default function AddSeries({ runs, segs, loadSegs, layout, cell, onAdd, o
                 {list.map((s) => (
                   <tr key={s.order} className={picked.includes(s.order) ? "picked" : ""} onClick={() => toggle(s.order)}>
                     <td><input type="checkbox" readOnly checked={picked.includes(s.order)} /></td>
-                    <td>{s.order}</td><td>{s.channel}</td><td className="theta">{angleText(s)}</td>
+                    <td>{s.order}</td><td>{s.channel}</td><td className="energy">{energyColumn(s)}</td><td className="theta">{angleText(s)}</td>
                     <td className="src" title={`${s.source || ""}\n${s.file}`}>{s.source || s.file}</td><td>{s.n}</td>
                     <td>{s.chi2n != null ? fmt(s.chi2n, 3) : "–"}</td>
                   </tr>

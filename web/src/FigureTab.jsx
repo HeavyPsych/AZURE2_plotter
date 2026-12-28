@@ -2,9 +2,9 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { getJSON, postBlob, postJSON, sendJSON, downloadBlob, downloadText } from "./api.js";
 import { useHistory, useLocalStorage } from "./hooks.js";
 import {
-  MANY_SETS, addRunFits, angleColors, anyExtrap, applyGrid, aroundCell, axisOfSets, clone, completeLayout, copyToAll, cornerText, dataSets, diffAngle, drawable, embedRuns, extrapMode, extrapShown, filledPanels, inGrid,
-  legendsTooWide,
-  newLayout, newPanel, newSeries, oneLegend, outputStamp, panelIndexAt, removeRunFits, runFits, setExtrapRange, setPanelExtrap, styleRunFits, suggestGrids, updatePanel,
+  MANY_SETS, addRunFits, angleColors, anyExtrap, applyGrid, aroundCell, axisOfSets, cellEnergy, clone, completeLayout, copyToAll, cornerText, dataSets, diffAngle, drawable, embedRuns, energyTag, energyText, extrapMode, extrapShown, filledPanels, inGrid,
+  legendsTooWide, nameBesideEnergy,
+  newLayout, newPanel, newSeries, oneLegend, outputStamp, panelIndexAt, removeRunFits, runFits, setExtrapRange, setOf, setPanelExtrap, styleRunFits, suggestGrids, updatePanel,
 } from "./layout.js";
 import AddSeries from "./AddSeries.jsx";
 import GridSuggestions from "./GridSuggestions.jsx";
@@ -54,13 +54,13 @@ function GridMap({ layout, sel, onPick, onSwap, segs }) {
       const i = panelIndexAt(layout, r, c);
       const p = i >= 0 ? layout.panels[i] : null;
       const first = p?.series.find((s) => s.kind === "data") || p?.series[0];
-      const lab = first ? (first.label || "") : "";
+      const energy = p ? cellEnergy(p.series, segs) : "", lab = first ? nameBesideEnergy(first.label, energyTag(setOf(first, segs))) || "" : "";
       cells.push(
         <button key={`${r},${c}`} className={"cell" + (i === sel && i >= 0 ? " on" : "") + (p ? "" : " empty")}
           title={p ? p.series.map((s) => `${s.kind}: ${s.label || ""}`).join("\n") : "empty: click to create"}
           onClick={(e) => (e.shiftKey ? onSwap(r, c) : onPick(r, c))}>
           <span className="cell-rc">{r + 1},{c + 1}</span>
-          {p && <span className="cell-n">{p.series.length} · {p.quantity === "S" ? "S" : "σ"}</span>}
+          {p && <span className="cell-n">{p.series.length} · {p.quantity === "S" ? "S" : "σ"}{energy && ` · ${energy}`}</span>}
           <span className="cell-lab">{lab}</span>
         </button>
       );
@@ -242,7 +242,7 @@ export default function FigureTab({ meta, runs, active = true }) {
   const makeSeries = (runId, seg, kinds, k, nData) => {
     const out = [];
     const st = styleFor(k, "data");
-    if (kinds.data) out.push(newSeries(meta, { run: runId, kind: "data", segment: seg.order, segment_key: seg.segment_key, label: seg.label, ...st }));
+    if (kinds.data) out.push(newSeries(meta, { run: runId, kind: "data", segment: seg.order, segment_key: seg.segment_key, label: seg.legend || seg.label, ...st }));
     if (kinds.fit) out.push(newSeries(meta, { run: runId, kind: "fit", segment: seg.order, segment_key: seg.segment_key, label: "R-matrix fit", color: nData > 1 ? st.color : "#000000", ls: "-", lw: 2 }));
     if (kinds.band) out.push(newSeries(meta, { run: runId, kind: "band", segment: seg.order, segment_key: seg.segment_key, label: "uncertainty band", color: nData > 1 ? st.color : "#000000" }));
     return out;
@@ -259,7 +259,7 @@ export default function FigureTab({ meta, runs, active = true }) {
     const k0 = panel.series.filter((s) => s.kind === "data").length;
     const n = k0 + chosen.length;
     const add = chosen.flatMap((g, k) => makeSeries(runId, g, kinds, k0 + k, n));
-    tests.forEach((t) => add.push(newSeries(meta, { run: runId, kind: "extrap", test: t.index, label: "R-matrix", color: "#000000", lw: 2 })));
+    tests.forEach((t) => add.push(newSeries(meta, { run: runId, kind: "extrap", test: t.index, label: t.dist ? `R-matrix ${energyText(t)}` : "R-matrix", color: "#000000", lw: 2 })));
     // an empty panel takes the axis of what it gets
     const suited = (p) => (p.series.length || (p.view || "2d") !== "2d" ? p : axisOfSets(p, [...chosen, ...tests], meta.defaults.panel.x_bottom));
     setLay((L) => withRuns(updatePanel(L, sel, (p) => ({ ...suited(p), series: [...p.series, ...add] })), more, (p) => p.row === panel.row && p.col === panel.col), { coalesce: false });

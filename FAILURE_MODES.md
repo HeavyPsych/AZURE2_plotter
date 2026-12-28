@@ -3,6 +3,11 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **In the Plotly view the legend lay on the panel label** (2026-12-28, seen in a grid of angular distributions).
+  - Symptom: "p0 Author (1975), E" and then the energy of the corner over the rest of the legend entry. matplotlib was right.
+  - Cause: Plotly has no "best" place for a legend. The app put it at the top right, where the panel label stands too.
+  - Fix: `_legend_for` takes the top left if the panel label is at the top right. A place that the user chose is kept.
+  - Checked: `test_the_plotly_legend_does_not_lie_on_the_energy_in_the_corner`, and in Firefox and Chrome.
 - **An angular distribution was named after the middle of its angles, and could not be read in any figure** (2026-12-27, bug hunt).
   - Symptom: "90°" for a data set from 16 to 167°. Its points stood above each other at one energy. In the 3D views and the slider it was
     a curve of one point, called lab although the angle was c.m. In one run these were 107 of 149 data sets.

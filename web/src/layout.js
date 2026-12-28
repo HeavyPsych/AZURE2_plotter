@@ -49,7 +49,7 @@ export const testAngle = (t) => ([1, 5, 7, 8].includes(t?.isdiff) ? t.angle : nu
 export function extrapSeries(meta, series, run, t, X) {
   const pal = meta.palette.filter((c) => c.toLowerCase() !== "#000000");
   const used = new Set(series.map((s, k) => (s.color || meta.palette[k % meta.palette.length]).toLowerCase()));   // none: automatic
-  const angle = t.label.match(/ extrap ([^(]*?) ?\(/)?.[1];          // "150°", "135-140°", "67.5° c.m."; none: angle-integrated
+  const angle = t.dist ? energyText(t) : t.label.match(/ extrap ([^(]*?) ?\(/)?.[1];          // "150°", "135-140°", "67.5° c.m."; none: angle-integrated
   return newSeries(meta, {
     run, kind: "extrap", test: t.index, ls: X.ls, lw: X.lw,
     color: X.color || pal.find((c) => !used.has(c.toLowerCase())) || pal[series.length % pal.length],
@@ -204,8 +204,27 @@ export const FRAME_LABELS = { Ecm: "E c.m.", Ex: "E x (compound)", Elab: "E lab"
 // The deck angle of a differential data segment (AZURE2 isDiff 1, 4), or null for an angle-integrated one and an angular distribution.
 export const diffAngle = (s) => ([1, 4].includes(s?.isdiff) && !s.dist ? s.angle : null);
 // ---- angular distributions: one energy, many angles. Their panel has the angle at the bottom.
-const distEnergy = (s) => (s?.dist ? s.elab_range?.[0] ?? null : null);
+const distEnergy = (s) => (s?.dist ? s.elab ?? s.elab_range?.[0] ?? null : null);
 export const energyText = (s) => `$E_\\mathrm{lab} = ${distEnergy(s).toFixed(2)}$ MeV`;
+// The same for the lists of the page, "2.20 MeV"; "" for a data set or a calculated curve that is not a distribution
+export const energyTag = (s) => (distEnergy(s) != null ? `${distEnergy(s).toFixed(2)} MeV` : "");
+// The column E lab of + Add: one energy, or the range of the others
+export const energyColumn = (s) => (distEnergy(s) != null ? distEnergy(s).toFixed(2)
+  : [...new Set((s.elab_range || []).map((e) => e.toFixed(2)))].join(" to "));
+// The name of a series that has its energy beside it, without the energy at its end
+export const nameBesideEnergy = (label, tag) => {
+  if (!label || !tag || !label.endsWith(" MeV")) return label;
+  const e = tag.replace(" MeV", ""), end = [`, $E_\\mathrm{lab} = ${e}$ MeV`, ` $E_\\mathrm{lab} = ${e}$ MeV`, ` ${e} MeV`].find((x) => label.endsWith(x));
+  return end ? label.slice(0, -end.length) || label : label;
+};
+// The data set or the test segment of the deck that a series shows; segs: what the server said about the runs
+export const isTest = (s) => s.kind === "extrap" || (s.kind === "band" && s.test != null);
+export const setOf = (s, segs) => (isTest(s) ? segs?.[s.run]?.extrap?.find((t) => t.index === s.test) : segs?.[s.run]?.segments?.find((g) => g.order === s.segment));
+// For the cell of a panel in the grid: its energy, or how many it has
+export const cellEnergy = (series, segs) => {
+  const all = [...new Set(series.map((s) => energyTag(setOf(s, segs))).filter(Boolean))];
+  return all.length > 1 ? `${all.length} energies` : all[0] || "";
+};
 // What the corner of a panel says about its data set: the energy of a distribution, or the angle; "" for an integrated one
 export const cornerText = (s) => (distEnergy(s) != null ? energyText(s) : diffAngle(s) != null ? `$${s.angle}^\\circ$` : "");
 export const axisFor = (sets) => (sets.length && sets.every((s) => s.dist) ? "angle" : null);
@@ -364,7 +383,7 @@ export function oneLegend(meta, layout, isNew, who = () => null) {
   const out = inPanels(layout, (p) => (isNew(p) ? { ...p, series: p.series.map((s) => (s.kind !== "data" ? s
     : isHollow(p, s) ? { ...s, ...marker(own(p, s)) } : { ...s, label: name(s), ...marker(s) })) } : p));
   const labels = [...new Set(out.panels.flatMap((p) => p.series.filter((s) => s.in_legend !== false && s.label).map((s) => s.label)))];
-  const wide = (Math.max(0, ...labels.map((l) => l.length)) * 0.5 * F.legend.fontsize) / 72 + 0.7;       // as in legendsTooWide
+  const wide = (Math.max(0, ...labels.map(shownLength)) * 0.5 * F.legend.fontsize) / 72 + 0.7;       // as in legendsTooWide
   return { ...out, figure: { ...F, legend: { ...F.legend, mode: "figure", ncol: Math.max(1, Math.min(labels.length, Math.floor(F.width_in / wide))) } } };
 }
 
@@ -436,11 +455,12 @@ export function suggestGrids(n, F, threeD = false) {
 
 // A legend inside a panel that is wider than the panel makes matplotlib push the columns apart. The width of a text is
 // estimated (half its size per character); the 0.7 in are the legend's line sample and borders, 1 in the axis labels.
+const shownLength = (label) => label.replace(/\\[a-z]+|[$^_{}]/g, "").length;        // TeX takes no room
 export function legendsTooWide(L) {
   const F = L.figure;
   if (F.legend.mode !== "panel" || F.cols < 2) return false;
   const chars = Math.max(0, ...L.panels.filter((p) => inGrid(L, p) && p.legend?.show !== false).flatMap((p) => p.series
-    .filter((s) => s.in_legend !== false && s.label).map((s) => s.label.replace(/\\[a-z]+|[$^_{}]/g, "").length)));
+    .filter((s) => s.in_legend !== false && s.label).map((s) => shownLength(s.label))));
   return chars * 0.5 * F.legend.fontsize / 72 + 0.7 > F.width_in / F.cols - 1;
 }
 

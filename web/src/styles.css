@@ -125,6 +125,7 @@ label.btn:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; 
 input[type="color"] { width: 26px; height: 20px; padding: 0; border: 1px solid var(--edge); border-radius: 3px; background: none; }
 
 .tag { font-size: 12px; padding: 0 6px; border-radius: 3px; background: var(--pad); color: var(--dim); white-space: nowrap; }
+.tag.energy { flex: none; color: var(--ink); }
 .tag.ok { background: var(--good-soft); color: var(--good); }
 .tag.run, .tag.warn { background: var(--warn-soft); color: var(--warn); }
 .tag.bad { background: var(--bad-soft); color: var(--bad); }
@@ -390,7 +391,7 @@ section.slab:has(> :not(p)) > p { width: 0; min-width: 100%; }          /* the t
 .seglist .tbl { margin: 0; width: 100%; }
 .seglist .tbl th { position: sticky; top: 0; background: var(--paper); }
 .seglist .tbl th, .seglist .tbl td { padding: 3px 6px; }
-.seglist .theta { white-space: nowrap; }
+.seglist .theta, .seglist .energy { white-space: nowrap; }
 .seglist .src { max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .seglist tr { cursor: pointer; }
 .seglist tr.picked td { background: var(--accent-soft); }

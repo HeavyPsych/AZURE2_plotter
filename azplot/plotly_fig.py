@@ -770,7 +770,10 @@ class _Builder:
             return None
         self.nleg += 1
         lid = "legend" if self.nleg == 1 else f"legend{self.nleg}"
-        fx, fy, xa, ya = LEGEND_LOC.get(p["legend"]["loc"], LEGEND_LOC["best"])
+        loc, t = p["legend"]["loc"], p["text"]
+        if loc == "best" and p["view"] == "2d" and t["show"] and t["s"] and t["x"] > 0.5 and t["y"] > 0.5:
+            loc = "upper left"             # the panel label stands at the top right, where "best" is otherwise
+        fx, fy, xa, ya = LEGEND_LOC.get(loc, LEGEND_LOC["best"])
         x0, x1, _, y1 = dom
         self.layout[lid] = dict(x=x0 + fx * (x1 - x0), y=main_y0 + fy * (y1 - main_y0), xanchor=xa, yanchor=ya,
                                 xref="paper", yref="paper", orientation="h" if int(p["legend"]["ncol"]) > 1 else "v",

@@ -1,5 +1,6 @@
 // One series of a panel: collapsed summary row plus an editor for its style and source.
 import { useState } from "react";
+import { energyTag, isTest, nameBesideEnergy, setOf } from "./layout.js";
 import { Check, Color, Num, Row, Sel, Text } from "./ui.jsx";
 
 const KINDS = [["data", "data points"], ["fit", "fit curve (.out)"], ["extrap", "extrapolation (.extrap)"], ["band", "uncertainty band"]];
@@ -9,12 +10,8 @@ const MARKERS = [["o", "● circle"], ["s", "■ square"], ["^", "▲ triangle u
   ["<", "◀ left"], [">", "▶ right"], ["None", "none"]];
 
 export function seriesSource(s, segs) {
-  const info = segs?.[s.run];
-  if (s.kind === "extrap" || (s.kind === "band" && s.test != null)) {
-    const t = info?.extrap?.find((x) => x.index === s.test);
-    return t ? t.label : `test segment ${s.test}`;
-  }
-  const g = info?.segments?.find((x) => x.order === s.segment);
+  const g = setOf(s, segs);
+  if (isTest(s)) return g ? g.label : `test segment ${s.test}`;
   return g ? `#${g.order} ${g.label}` : `segment ${s.segment}`;
 }
 
@@ -22,7 +19,7 @@ export default function SeriesEditor({ s, i, n, meta, runs, segs, onChange, onMo
   const [open, setOpen] = useState(false);
   const set = (k, v) => onChange({ ...s, [k]: v });
   const info = segs?.[s.run];
-  const isLine = s.kind !== "data";
+  const isLine = s.kind !== "data", energy = energyTag(setOf(s, segs));
   const runLabel = runs.find((r) => r.id === s.run)?.label || s.run;
   return (
     <div className={"series" + (open ? " open" : "")}>
@@ -30,8 +27,9 @@ export default function SeriesEditor({ s, i, n, meta, runs, segs, onChange, onMo
         <span className="dot" style={{ background: s.color || "#999", borderRadius: s.kind === "data" ? "50%" : 2 }} />
         <span className={"tag k-" + s.kind}>{s.kind}</span>
         <button className="series-label" aria-expanded={open} onClick={() => setOpen(!open)} title={seriesSource(s, segs)}>
-          {s.label || <i className="dim">(no legend entry) {seriesSource(s, segs)}</i>}
+          {nameBesideEnergy(s.label, energy) || <i className="dim">(no legend entry) {seriesSource(s, segs)}</i>}
         </button>
+        {energy && <span className="tag energy" title="energy of this angular distribution in the lab">{energy}</span>}
         <span className="series-actions">
           <button className="icon" disabled={i === 0} onClick={() => onMove(-1)} title="move up" aria-label="move up">↑</button>
           <button className="icon" disabled={i === n - 1} onClick={() => onMove(1)} title="move down" aria-label="move down">↓</button>
@@ -44,7 +42,7 @@ export default function SeriesEditor({ s, i, n, meta, runs, segs, onChange, onMo
         <div className="series-body">
           <Row label="Run"><span className="dim">{runLabel}</span></Row>
           <Row label="Kind"><Sel value={s.kind} options={KINDS} onChange={(v) => set("kind", v)} /></Row>
-          {(s.kind === "extrap" || (s.kind === "band" && s.test != null)) ? (
+          {isTest(s) ? (
             <Row label="Test segment">
               <Sel value={s.test} width="18em" onChange={(v) => set("test", v)}
                 options={(info?.extrap || []).map((t) => [t.index, t.label])} />

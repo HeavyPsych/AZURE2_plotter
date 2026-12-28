@@ -94,6 +94,11 @@ Good to know:
 An angular distribution is a data set measured at one energy over many angles. The app knows it by its points: one energy, within 1 keV,
 and more than one angle. Lists and tables give the angles that were measured, such as `16 to 167° c.m.`, and its name ends with E_lab.
 
+- **Where the energy stands.** **+ Add** has the column E_lab. In the list of series, data, fit, band and calculated curve have it beside their name,
+  and so does the cell of the panel in the grid. In the legend a new data set is called `p0 Author (2001), E_lab = 2.20 MeV`. Two measurements of
+  one year at one energy keep the names of their files there.
+- **One legend for the figure** gives the authors once only where the corner or the title of each panel says the energy. Otherwise each
+  distribution keeps its own entry.
 - **Bottom axis: Angle (c.m.)** draws data and fit against θ_c.m. An empty panel, and the panels of **Fill grid**, choose it themselves when all they
   get are distributions. **Fill grid** writes the energy in the corner.
 - Several energies fit in one panel. **Extrapolation (.extrap)** adds AZURE2's curve at the same energy, if the deck has a test segment over the angles.

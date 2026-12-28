@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import io
+import re
 import threading
 
 import matplotlib
@@ -710,10 +711,21 @@ def with_extraps(lay, get_run, channel_views=False):
     return out + notes.lines()
 
 
+def says_energy(p, sets):
+    """Whether the corner text or the title of a panel gives the energy of its angular distributions. Without any: True"""
+    energies = {round(g["elab"], 2) for g in sets if g.get("elab") is not None}
+    if not energies:
+        return True
+    text = f"{p['text']['s'] or '' if p['text']['show'] else ''} {shown_title(p) or ''}"
+    numbers = [float(v) for v in re.findall(r"\d+(?:\.\d+)?", text)]
+    return len(energies) == 1 and any(abs(v - E) < 0.0051 for v in numbers for E in energies)
+
+
 def one_per_source(lay, get_run):
     """Data of the same authors and year stand once in a legend, as "M. Munch et al. (2020)", and each run once: on a normalised layout,
     in place (not part of normalize(), whose result is saved), after with_extraps. Only names that the app gave are replaced.
-    Sets of one source that look different in one panel keep their entries: there the look tells the angles."""
+    Sets of one source that look different in one panel keep their entries: there the look tells the angles. Angular distributions keep
+    theirs unless the panel itself says their energy."""
     mode, segs = lay["figure"]["legend"]["mode"], {}
     if mode not in ("panel", "figure"):
         return
@@ -730,15 +742,17 @@ def one_per_source(lay, get_run):
     panels = []
     for p in lay["panels"]:
         shown = [k for k, s in enumerate(p["series"]) if s["in_legend"] and s["label"] and not s.get("_off") and not s.get("_out")]
-        sets = []                                  # (panel, series, source, its look, name, was the name given by the app)
+        sets, found = [], []                       # sets: (panel, series, source, its look, name, was the name given by the app)
         for k in (k for k in shown if p["series"][k]["kind"] == "data"):
             s = p["series"][k]
             g = segment(s)
             if g:
                 name = g.get("who") or g.get("stem") or g["label"].removesuffix(f" {g['angle']:g}°")
                 look = (s["color"] or f"automatic {k}", *(s[f] for f in ("marker", "ms", "mec", "mew", "mfc", "alpha")))
-                sets.append((p, k, g.get("who") or g["file"], look, name, s["label"] in (g["label"], g.get("old_label"))))
-        panels.append([t for t in sets if t[5] and all(u[3] == t[3] for u in sets if u[2] == t[2])])
+                sets.append((p, k, g.get("who") or g["file"], look, name, s["label"] in (g["label"], g.get("legend"), g.get("old_label"))))
+                found.append(g)
+        told = says_energy(p, found)
+        panels.append([t for t, g in zip(sets, found) if t[5] and (told or g.get("elab") is None) and all(u[3] == t[3] for u in sets if u[2] == t[2])])
         fits = [k for k in shown if p["series"][k]["kind"] == "fit"]
         if mode == "panel" and len({p["series"][k]["run"] for k in fits}) > 1:
             seen = set()                           # coloured like their data sets, the fits of one run differ in colour only
