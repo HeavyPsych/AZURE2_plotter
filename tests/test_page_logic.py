@@ -703,3 +703,88 @@ def test_distributions_stand_in_the_order_of_their_energies():
       const series = G.map((g) => ({ run: "r", kind: "data", segment: g.order, segment_key: g.segment_key }));
       return [G.slice().sort(m.segmentTies).map((g) => g.file), m.sortSeries(series, { r: { segments: G } }, ["#000"]).map((s) => s.segment)];""")
     assert got == [["c", "z", "a"], [3, 2, 1]]
+
+
+# ------------------------------------------------------------------ the levels of Results in the order of a column (levels.js)
+# Three levels in the order of a deck: 1- 9.59, 0+ 12.05 and a bound 0+ 6.05. `order` tells the levels by their energy, `inside` the channels of the first one shown
+LEVELS = """
+const ch = (R, l, s, g_int, width, theta2, more = {}) => ({ R, kind: "particle", l, mult: null, s, g_int, width, anc: null, theta2, theta2_obs: theta2, ...more });
+const levels = [
+  { index: 0, J: 1, pi: -1, E: 9.59, total_width: 0.5, channels: [ch(1, 1, 0, 0.2, 0.1, 0.3), ch(2, 0, 1, -0.9, 0.4, 0.1)] },
+  { index: 1, J: 0, pi: 1, E: 12.05, total_width: 0.002, channels: [ch(1, 0, 0, 0.5, 0.002, 0.05)] },
+  { index: 2, J: 0, pi: 1, E: 6.05, total_width: 0, channels: [ch(1, 0, 0, 0.1, null, 0.7, { kind: "bound", anc: 3 }), ch(2, 1, 1, 0.3, null, null, { kind: "bound", anc: 14 })] },
+];
+const names = { 1: { short: "p(4.44)" }, 2: { short: "p0" } };
+const by = (key, dir = 1, list = levels) => m.sortLevels(list, { key, dir }, m.levelColumns(names));
+const order = (key, dir, list) => by(key, dir, list).map((l) => l.E);
+"""
+
+
+def test_levels_are_sorted_by_energy_and_back():
+    o = js("levels.js", LEVELS + "return [order('E'), order('E', -1)];")
+    assert o == [[6.05, 9.59, 12.05], [12.05, 9.59, 6.05]]
+
+
+def test_levels_of_one_spin_and_parity_are_sorted_by_energy_in_both_directions():
+    o = js("levels.js", LEVELS + "return [order('Jpi'), order('Jpi', -1), order('Jpi', 1, [{ ...levels[1], pi: 1 }, { ...levels[1], pi: -1, E: 20 }])];")
+    assert o == [[6.05, 12.05, 9.59], [9.59, 6.05, 12.05], [20, 12.05]]             # 0- before 0+, as in the Spectrum tab
+
+
+def test_a_level_stands_where_its_last_row_puts_it():
+    """Widths and Wigner factors: by the total of the level, not by one of its channels"""
+    o = js("levels.js", LEVELS + "return [order('width', -1), order('theta2', -1), order('theta2_obs')];")
+    assert o == [[9.59, 12.05, 6.05], [6.05, 9.59, 12.05], [12.05, 9.59, 6.05]]
+
+
+def test_the_channels_of_a_level_follow_the_column():
+    o = js("levels.js", LEVELS + "return [by('width', -1)[0].channels.map((c) => c.width), by('width')[0].channels.map((c) => c.anc), by('width', -1)[2].channels.map((c) => c.anc)];")
+    assert o == [[0.4, 0.1], [3, 14], [14, 3]]
+
+
+def test_widths_stand_before_the_ancs_of_bound_channels():
+    o = js("levels.js", LEVELS + "const L = [{ ...levels[0], channels: [levels[2].channels[0], ...levels[0].channels] }]; return [1, -1].map((d) => by('width', d, L)[0].channels.map((c) => c.width));")
+    assert o == [[0.1, 0.4, None], [0.4, 0.1, None]]
+
+
+def test_the_sign_of_an_amplitude_does_not_count():
+    o = js("levels.js", LEVELS + "return [order('g_int', -1), by('g_int', -1)[0].channels.map((c) => c.g_int), order('g_int')];")
+    assert o == [[9.59, 12.05, 6.05], [-0.9, 0.2], [6.05, 9.59, 12.05]]
+
+
+def test_a_ground_state_stands_before_the_excited_states_and_these_by_energy():
+    o = js("levels.js", LEVELS + """const n = { 1: { short: "p(16.1)" }, 2: { short: "p(4.44)" }, 3: { short: "p0" }, 4: { short: "a0" }, 5: { short: "my name" } };
+      return m.sortLevels([{ E: 1, channels: [1, 2, 3, 4, 5].map((R) => ({ R })) }], { key: "R", dir: 1 }, m.levelColumns(n))[0].channels.map((c) => n[c.R].short);""")
+    assert o == ["a0", "my name", "p0", "p(4.44)", "p(16.1)"]
+
+
+def test_multipoles_stand_after_the_orbital_momenta():
+    o = js("levels.js", LEVELS + "const c = [ch(1, null, 0, 0, 0, null, { kind: 'gamma', mult: 'M1' }), ch(1, 2, 0), ch(1, null, 0, 0, 0, null, { kind: 'gamma', mult: 'E2' }), ch(1, 0, 0)];"
+           "return by('l', 1, [{ E: 1, channels: c }])[0].channels.map((x) => x.mult ?? x.l);")
+    assert o == [0, 2, "E2", "M1"]
+
+
+def test_missing_numbers_go_last_in_both_directions():
+    o = js("levels.js", LEVELS + "const L = [{ index: 9, J: 2, pi: 1, E: 1, total_width: null, channels: [] }, ...levels]; return [order('width', 1, L), order('width', -1, L), order('theta2', -1, L)].map((v) => v.at(-1));")
+    assert o == [1, 1, 1]
+
+
+def test_without_a_column_the_levels_stay_in_the_order_of_the_deck():
+    o = js("levels.js", LEVELS + "const was = JSON.stringify(levels); by('E'); by('width', -1);"
+           "return [[null, undefined, {}, { key: 'gone', dir: 1 }, 'x'].map((s) => m.sortLevels(levels, s, m.levelColumns(names)) === levels), was === JSON.stringify(levels)];")
+    assert o == [[True] * 5, True]                                                  # and sorting changes nothing in the answer of the server
+
+
+def test_a_column_goes_up_then_down_then_back_to_the_deck():
+    o = js("levels.js", "let s = null; const out = []; for (const k of ['E', 'E', 'E', 'E', 'Jpi']) { s = m.nextSort(s, k); out.push(s); } return out;")
+    assert o == [{"key": "E", "dir": 1}, {"key": "E", "dir": -1}, None, {"key": "E", "dir": 1}, {"key": "Jpi", "dir": 1}]
+
+
+def test_compared_levels_are_sorted_by_either_run_and_by_the_change():
+    o = js("levels.js", """const c = (a, b, kind = "particle", kind_b = kind) => ({ pair: "p0", l: 0, mult: null, s: 1, a, b, kind, kind_b });
+      const L = [{ J: 1, pi: 1, E_a: 3, E_b: null, total_a: 2, total_b: null, channels: [c(2, null, "particle", null)] },
+                 { J: 0, pi: 1, E_a: 2, E_b: 2.1, total_a: 4, total_b: 2, channels: [c(1, 1.5), c(3, 0.5)] },
+                 { J: 2, pi: 1, E_a: null, E_b: 1, total_a: null, total_b: 9, channels: [c(null, 9, null, "particle")] },
+                 { J: 3, pi: 1, E_a: 1, E_b: 1.2, total_a: 1, total_b: 3, channels: [c(1, 3)] }];
+      const o = (key, dir) => m.sortLevels(L, { key, dir }, m.compareColumns).map((l) => l.J);
+      return [o("E_a", 1), o("E_b", -1), o("a", -1), o("b", 1), o("change", 1), m.sortLevels(L, { key: "change", dir: 1 }, m.compareColumns)[0].channels.map((x) => x.b)];""")
+    assert o == [[3, 0, 1, 2], [0, 3, 2, 1], [0, 1, 3, 2], [0, 3, 2, 1], [0, 3, 2, 1], [0.5, 1.5]]

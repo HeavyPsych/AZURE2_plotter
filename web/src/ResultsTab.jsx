@@ -2,8 +2,9 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { getJSON } from "./api.js";
 import { usePoll, useLocalStorage } from "./hooks.js";
 import ProgressChart from "./ProgressChart.jsx";
-import { ErrorBox, Problems, Sel, fmt, over, times, useSort } from "./ui.jsx";
+import { ErrorBox, Problems, Sel, fmt, over, sortHead, times, useSort } from "./ui.jsx";
 import { angleText } from "./layout.js";
+import { changeOf, compareColumns, levelColumns, nextSort, pct, sortLevels, sumOf } from "./levels.js";
 import ScrollPane from "./ScrollPane.jsx";
 import LevelScheme, { Jpi } from "./LevelScheme.jsx";
 
@@ -68,11 +69,15 @@ function Chi2View({ runId, running }) {
 // θ̃²: the tilde is drawn, since few fonts place a combining tilde over a theta well
 const Tht = () => <span className="tilde" aria-label="theta tilde squared"><i className="phys">θ</i>²</span>;
 
-// sum of a Wigner factor over the channels that have one; null when none has
-const sumOf = (channels, key) => {
-  const v = channels.map((c) => c[key]).filter((x) => x != null);
-  return v.length ? v.reduce((a, b) => a + b, 0) : null;
-};
+// The levels of a table in the order of the column that was clicked, kept in the browser under `name`: [levels, th(key, label, title)]
+function useLevelSort(name, levels, columns) {
+  const [sort, setSort] = useLocalStorage(name, null);
+  const sorted = useMemo(() => sortLevels(levels || [], sort, columns), [levels, sort, columns]);
+  const th = (key, label, title) => sortHead(sort?.key === key ? sort.dir : 0, label, `${title ? `${title}. ` : ""}Click: up, down, then the order of the deck`,
+    () => setSort(nextSort(sort, key)));
+  return [sorted, th];
+}
+const FIRST = "The channels inside each level are sorted, and each level goes by its first one", TOTAL = "Levels go by the value in their last row";
 
 function LevelsView({ runId, at, onSpectrum }) {
   const [res, setRes] = useState(null);
@@ -85,6 +90,8 @@ function LevelsView({ runId, at, onSpectrum }) {
     getJSON(`/api/runs/${runId}/levels`).then(setRes).catch(setErr);
     getJSON(`/api/runs/${runId}/segments`).then((r) => setPairs(r.pairs)).catch(() => setPairs([]));   // thresholds: optional
   }, [runId]);
+  const columns = useMemo(() => levelColumns(res?.pairs || {}), [res]);
+  const [levels, th] = useLevelSort("azplot.levelSort", res?.levels, columns);
   const rows = useRef({});
   const shown = !!res?.levels;
   useEffect(() => {
@@ -104,10 +111,11 @@ function LevelsView({ runId, at, onSpectrum }) {
       <div className="levels-split">
       <section className="slab">
       <table className="tbl small levels">
-        <thead><tr><th>E<sub>x</sub> (MeV)</th><th>J<sup>π</sup></th><th>pair</th><th>kind</th><th><i className="phys">ℓ</i></th><th>s</th><th><i className="phys">γ</i><sub>int</sub> (MeV<sup>½</sup>)</th>
-          <th>Γ ({unit}) / C (fm<sup>−½</sup>)</th><th>θ²</th><th><Tht /></th></tr></thead>
+        <thead><tr>{th("E", <>E<sub>x</sub> (MeV)</>)}{th("Jpi", <>J<sup>π</sup></>)}{th("R", "pair", FIRST)}{th("kind", "kind", FIRST)}{th("l", <i className="phys">ℓ</i>, FIRST)}{th("s", "s", FIRST)}
+          {th("g_int", <><i className="phys">γ</i><sub>int</sub> (MeV<sup>½</sup>)</>, `${FIRST}. By size, whatever the sign`)}
+          {th("width", <>Γ ({unit}) / C (fm<sup>−½</sup>)</>, TOTAL)}{th("theta2", "θ²", TOTAL)}{th("theta2_obs", <Tht />, TOTAL)}</tr></thead>
         <tbody>
-          {res.levels.map((l) => (
+          {levels.map((l) => (
             <Fragment key={l.index}>
               {l.channels.map((c, k) => (
                 <tr key={k} ref={k === 0 ? (el) => { rows.current[l.index] = el; } : undefined} className={(k === 0 ? "lev-first" : "") + (l.index === picked ? " picked" : "")}>
@@ -170,7 +178,7 @@ function CompareView({ runs, a }) {
   const rows = useMemo(() => (res?.segments || []).map((s, i) => ({ ...s, i, d: s.chi2n_a != null && s.chi2n_b != null ? s.chi2n_b - s.chi2n_a : null })), [res]);
   const [sorted, th] = useSort(rows, "i");
   const A = runs.find((r) => r.id === a)?.label, B = runs.find((r) => r.id === b)?.label;
-  const pct = (x, y) => (x && y != null ? ((y - x) / Math.abs(x)) * 100 : null);
+  const [levels, thLevel] = useLevelSort("azplot.compareLevelSort", res?.levels, compareColumns);
   const strength = (v, kind) => (v != null && kind === "bound" ? `C = ${fmt(v, 4)}` : fmt(v, 4));
   return (
     <div className="slabs">
@@ -209,12 +217,13 @@ function CompareView({ runs, a }) {
           <p className="note">Matched by J<sup>π</sup> and the nearest energy, up to 0.5 MeV apart. A level that only one run has shows – for the other.
             Widths in MeV; C is the ANC of a bound channel, in fm<sup>−½</sup>.</p>
           <table className="tbl small">
-            <thead><tr><th>J<sup>π</sup></th><th>E A</th><th>E B</th><th>pair</th><th><i className="phys">ℓ</i></th><th>s</th><th>Γ or C, A</th><th>B</th><th>change</th></tr></thead>
+            <thead><tr>{thLevel("Jpi", <>J<sup>π</sup></>)}{thLevel("E_a", "E A")}{thLevel("E_b", "E B")}{thLevel("pair", "pair", FIRST)}{thLevel("l", <i className="phys">ℓ</i>, FIRST)}{thLevel("s", "s", FIRST)}
+              {thLevel("a", "Γ or C, A", TOTAL)}{thLevel("b", "B", TOTAL)}{thLevel("change", "change", TOTAL)}</tr></thead>
             <tbody>
-              {res.levels.map((l, i) => (
+              {levels.map((l, i) => (
                 <Fragment key={i}>
                   {l.channels.map((c, k) => {
-                    const p = c.kind === c.kind_b ? pct(c.a, c.b) : null;
+                    const p = changeOf(c);
                     return (
                       <tr key={k} className={k === 0 ? "lev-first" : ""}>
                         {k === 0 && <td rowSpan={l.channels.length + 1}><Jpi l={l} /></td>}

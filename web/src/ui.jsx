@@ -219,6 +219,13 @@ export class ErrorBoundary extends Component {
   }
 }
 
+// The head of a column that sorts its table when clicked. dir: 1 up, -1 down, 0 not the sorted one
+export const sortHead = (dir, label, title, onClick) => (
+  <th className="sortable" aria-sort={dir ? (dir > 0 ? "ascending" : "descending") : undefined}>
+    <button className="th-btn" title={title} onClick={onClick}>{label}{dir ? (dir > 0 ? " ▴" : " ▾") : ""}</button>
+  </th>
+);
+
 // Rows sorted by a column that the user picks in the table head: [sorted rows, th(key, label)]. Empty values go last.
 // `state` is a useState or useLocalStorage pair holding {key, dir}; `ties` orders rows that are equal in that column.
 export function useSort(rows, initial, state, ties) {
@@ -230,11 +237,6 @@ export function useSort(rows, initial, state, ties) {
     if (x == null || y == null) return x == null && y == null ? (ties ? ties(a, b) : 0) : x == null ? 1 : -1;
     return (x > y ? 1 : x < y ? -1 : 0) * dir || (ties ? ties(a, b) : 0);
   }), [rows, key, dir, ties]);
-  const th = (k, label, title) => (
-    <th className="sortable" aria-sort={k === key ? (dir > 0 ? "ascending" : "descending") : undefined}>
-      <button className="th-btn" title={title} onClick={() => set(k === key ? { key, dir: -dir } : { key: k, dir: 1 })}>
-        {label}{k === key ? (dir > 0 ? " ▴" : " ▾") : ""}</button>
-    </th>
-  );
+  const th = (k, label, title) => sortHead(k === key ? dir : 0, label, title, () => set(k === key ? { key, dir: -dir } : { key: k, dir: 1 }));
   return [sorted, th];
 }

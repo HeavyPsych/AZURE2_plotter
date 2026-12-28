@@ -19,7 +19,7 @@ const TONES = [["dark", "Dark"], ["light", "Light"]];      // the two sets of co
 const SAVED = {
   runs: ["azplot.runsSel"],
   figure: ["azplot.layout", "azplot.sel", "azplot.layName", "azplot.previewDpi", "azplot.fit", "azplot.export", "azplot.addSort", "azplot.renderer"],
-  results: ["azplot.resultsRun", "azplot.resultsView", "azplot.levelUnit"],
+  results: ["azplot.resultsRun", "azplot.resultsView", "azplot.levelUnit", "azplot.levelSort", "azplot.compareLevelSort"],
   spectrum: ["azplot.spectrum"],
   mcmc: ["azplot.mcmc"],
   latex: ["azplot.latexRun", "azplot.latexTable", "azplot.latexOpts"],

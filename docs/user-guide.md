@@ -176,6 +176,9 @@ sets the panel's legend starts hidden.
 - **χ²** is computed from the `.out` columns. `chiSquared.out` is shown as a cross-check and flagged when it is out of date.
 - **Levels** lists ℓ (for γ channels the multipole), s, γ_int, Γ or ANC, θ² and θ̃² beside the level scheme. The last row of each
   level has Γ_tot and the sums of θ² and θ̃² over its channels. Values and sums above 1 are highlighted.
+  - **Click a column heading to sort the levels:** once for up, again for down, a third time for the order of the deck. A level keeps its channels
+    together. Γ, θ² and θ̃² go by the value in the last row of the level; pair, kind, ℓ, s and γ_int (by size, whatever the sign) go by its first
+    channel. The channels inside each level are sorted the same way. Missing values go last. The levels in **Compare** sort the same way.
 - **Fit progress** reads `run.log` and refreshes while a fit runs.
 - **Names of channels:** p0 is the ground state, p(4.44) the state at 4.44 MeV, in every deck the same. With data from two entrance channels the
   entrance stands in front: p>p0, a>p0. In figures and tables the state is ¹²C*(4.44) + p. A name typed under **Runs, Edit pair labels** wins
