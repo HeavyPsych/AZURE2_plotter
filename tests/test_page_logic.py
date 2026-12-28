@@ -387,7 +387,7 @@ TEXTS = {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8") for p in [ROOT 
 
 def test_the_links_of_the_about_tab_are_those_of_the_documents():
     links = js("about.js", "return m.LINKS")
-    assert {"azure2", "azure2_docs", "azure2_code", "paper", "code", "report", "propose"} == set(links)
+    assert {"azure2", "azure2_docs", "azure2_code", "paper", "code", "report", "propose", "guide"} == set(links)
     everything = "\n".join(TEXTS.values())
     for name, url in links.items():
         assert url.startswith("https://"), name
@@ -397,6 +397,32 @@ def test_the_links_of_the_about_tab_are_those_of_the_documents():
             assert part in [re.sub(r"[^\w -]", "", h.lower()).strip().replace(" ", "-") for h in re.findall(r"^#+ (.*)", text, re.M)], url
         else:
             assert re.search(re.escape(url) + r"(?![\w/])", everything), f"{name}: {url} is in no document"
+
+
+def test_about_is_the_first_tab_and_the_one_a_new_browser_opens():
+    tabs, opened = js("tabs.js", 'return [m.TABS, ["figure", "about", "gone", null, 3, "toString"].map(m.known)]')
+    assert [k for k, _ in tabs] == ["about", "runs", "figure", "results", "spectrum", "mcmc", "latex"]
+    assert [name for _, name in tabs] == ["About", "Runs", "Figure", "Results", "Spectrum", "MCMC", "LaTeX"]
+    assert opened == ["figure", "about", "about", "about", "about", "about"], "a tab that was saved stays; anything else is the first tab"
+
+
+def test_the_about_tab_has_a_window_for_every_other_tab_in_their_order():
+    windows, tabs = js("about.js", 'return [m.WINDOWS, (await import(new URL("tabs.js", %s))).TABS]' % json.dumps((SRC / "about.js").as_uri()))
+    assert [w["tab"] for w in windows] == [k for k, _ in tabs if k != "about"]
+    for w in windows:
+        assert re.fullmatch(r"[A-Z][^—]{20,105}\.", w["does"]), w["does"]
+
+
+def test_the_steps_to_a_first_figure_are_those_of_the_readme():
+    """Also the words in bold, which are those on the page of the app"""
+    listed = re.findall(r"^\d\. (.*)$", TEXTS["README.md"].split("### Make your first figure")[1].split("\n## ")[0], re.M)
+    assert len(listed) == 4 and js("about.js", "return m.STEPS") == listed
+
+
+def test_the_button_of_the_about_tab_says_what_there_is_to_open():
+    say = js("about.js", """const n = (k) => Array(k).fill({});
+      return [m.begin(n(0), true), m.begin(n(1), true), m.begin(n(10), true), m.begin(n(0), false)];""")
+    assert say == ["Add your first run", "Open your run", "Open your 10 runs", "Open Runs"], "the last: the list has not been read yet"
 
 
 def test_the_citation_of_the_about_tab_is_that_of_the_readme():
@@ -458,7 +484,7 @@ def test_a_narrow_window_can_leave_out_the_end_of_the_lines_of_the_example():
 
 
 # ------------------------------------------------------------------ the reaction behind the About tab (reaction.js)
-# Lengths are in radii of a disc, from the centre of the rays, y downwards. The exits in their order, as (red, yellow) of each piece.
+# Lengths are in radii of a disc, from the centre of the rays, y downwards and z to the reader. The exits in their order, as (red, yellow) of each piece.
 EXITS = [[(1, 0), (6, 6)], [(2, 2), (5, 4)], [(7, 6)], [(0, 1), (7, 5)], [(1, 0), (2, 2), (2, 2), (2, 2)]]
 
 
@@ -471,6 +497,13 @@ def reaction():
     return r
 
 
+TOUCH = 2.45      # balls whose centres are closer than this lie side by side in one nucleus
+
+
+def apart(p, q):
+    return math.dist((p["x"], p["y"], p["z"]), (q["x"], q["y"], q["z"]))
+
+
 def pieces(kinds, f):
     """The groups of discs that touch each other, as sorted (red, yellow)"""
     left, out = set(range(len(kinds))), []
@@ -478,7 +511,7 @@ def pieces(kinds, f):
         group, new = set(), {left.pop()}
         while new:
             group |= new
-            new = {j for j in left if any(math.dist((f["discs"][i]["x"], f["discs"][i]["y"]), (f["discs"][j]["x"], f["discs"][j]["y"])) < 2 for i in new)}
+            new = {j for j in left if any(apart(f["discs"][i], f["discs"][j]) < TOUCH for i in new)}
             left -= new
         out.append((sum(kinds[i] == "red" for i in group), sum(kinds[i] == "yellow" for i in group)))
     return sorted(out)
@@ -496,6 +529,55 @@ def test_each_round_shows_another_exit_and_no_disc_is_lost(reaction):
     seen = [pieces(reaction["kinds"], reaction["at"](turn, late)) for turn in range(10)]
     assert seen == [sorted(e) for e in EXITS] * 2
     assert all(tuple(map(sum, zip(*e))) == (7, 6) for e in seen)
+
+
+def test_no_ball_ever_enters_another(reaction):
+    """Two balls of radius 1 touch when their centres are 2 apart"""
+    for i, f in enumerate(reaction["frames"]):
+        near = min(apart(p, q) for k, p in enumerate(f["discs"]) for q in f["discs"][:k])
+        assert near >= 1.99, (divmod(i / 30, reaction["times"]["end"]), near)
+
+
+def test_no_disc_jumps_from_behind_another_one_to_the_front(reaction):
+    """What balls that go through each other look like: of two discs that overlap in the picture, the other one is suddenly on top"""
+    over = lambda p, q: math.dist((p["x"], p["y"]), (q["x"], q["y"])) < 1.95
+    for i, (a, b) in enumerate(zip(reaction["frames"], reaction["frames"][1:])):
+        if a["shown"] and b["shown"]:
+            for k in range(13):
+                for m in range(k):
+                    p, q, r, s = a["discs"][k], a["discs"][m], b["discs"][k], b["discs"][m]
+                    assert not (over(p, q) and over(r, s)) or (p["z"] > q["z"]) == (r["z"] > s["z"]), divmod(i / 30, reaction["times"]["end"])
+
+
+def test_the_rays_come_when_two_nuclei_become_one_and_go_when_it_breaks_up(reaction):
+    end, breakup = round(reaction["times"]["end"] * 30), reaction["times"]["breakup"]
+    for turn in range(5):
+        fs = reaction["frames"][turn * end: (turn + 1) * end]
+        lit = [i for i, f in enumerate(fs) if f["rays"]]
+        assert lit == list(range(lit[0], lit[-1] + 1)), "once in a round, without a gap"
+        assert all(pieces(reaction["kinds"], fs[i]) == [(7, 6)] for i in lit), "never without a compound nucleus"
+        first = next(i for i, f in enumerate(fs) if pieces(reaction["kinds"], f) == [(7, 6)])
+        assert 0 <= lit[0] - first <= 3, "within a tenth of a second of the first touch"
+        assert abs(lit[-1] / 30 - breakup) < 0.1
+
+
+def test_each_piece_flies_its_own_way(reaction):
+    """The directions in the list of exits are chosen so that nothing meets the headline"""
+    exits = js("reaction.js", "return m.EXITS")
+    off = lambda x, y, way: abs((math.degrees(math.atan2(y, x)) - way + 180) % 360 - 180)
+    for turn, e in enumerate(exits):
+        at = [(d["x"], d["y"], d["z"]) for d in reaction["at"](turn, reaction["times"]["end"] - 1.2)["discs"]]
+        groups = []
+        for i in range(13):
+            near = [g for g in groups if any(math.dist(at[i], at[j]) < TOUCH for j in g)]
+            groups = [g for g in groups if g not in near] + [[i, *(j for g in near for j in g)]]
+        middle = sorted((len(g), *(sum(at[i][k] for i in g) / len(g) for k in (0, 1))) for g in groups)
+        if "out" in e:
+            assert middle[0][0] == sum(e["out"].values()) and off(*middle[0][1:], e["way"]) < 4, turn
+        if "then" in e:
+            three = middle[1:]
+            x, y = (sum(m[k] for m in three) / 3 for k in (1, 2))
+            assert len(three) == 3 and all(min(off(m[1] - x, m[2] - y, way) for m in three) < 4 for way in e["then"]), turn
 
 
 def test_only_the_gamma_ray_is_a_wave_and_it_flies_away(reaction):
@@ -519,6 +601,7 @@ def test_nothing_jumps_while_it_is_seen(reaction):
     frames = reaction["frames"]
     for f in frames:
         assert len(f["discs"]) == 13 and 0 <= f["shown"] <= 1
+        assert isinstance(f["rays"], bool)
         assert all(isinstance(v, (int, float)) for d in [*f["discs"], f["wave"]] for v in d.values() if not isinstance(v, bool))      # NaN arrives as null
     for a, b in zip(frames, frames[1:]):
         if a["shown"] and b["shown"]:
@@ -530,7 +613,7 @@ def test_nothing_jumps_while_it_is_seen(reaction):
 
 # In radii of a disc from the centre, measured in the page at four widths of the window: the right end, the top and the bottom of the headline, and
 # the top and the bottom of the open sky to the right of it
-HEADLINE = {1920: (-6.86, -5.48, -1.41, -6.38, -0.56), 1700: (-7.5, -2.4, 2.6, -3.6, 3.6), 1366: (-5.94, -2.44, 1.34, -3.6, 3.6), 600: (-4.69, -1.7, 1.46, -3.93, 3.93)}
+HEADLINE = {1920: (-7.01, -5.49, -1.41, -6.38, -0.56), 1700: (-7.85, -2.4, 2.46, -3.6, 3.6), 1366: (-6.09, -2.44, 1.34, -3.6, 3.6), 600: (-4.84, -1.71, 1.47, -3.93, 3.93)}
 
 
 @pytest.mark.parametrize("width", HEADLINE)
@@ -547,7 +630,7 @@ def test_nothing_flies_behind_the_headline_or_is_cut_off(reaction, width):
 def test_the_still_picture_is_the_compound_nucleus(reaction):
     f = reaction["still"]
     assert pieces(reaction["kinds"], f) == [(7, 6)] and f["shown"] == 1 and not f["wave"]["shown"]
-    assert max(math.hypot(d["x"], d["y"]) for d in f["discs"]) < 2.5
+    assert max(math.hypot(d["x"], d["y"]) for d in f["discs"]) < 3 and f["rays"]
 
 
 def test_all_four_discs_of_a_small_nucleus_can_be_seen(reaction):
@@ -558,7 +641,7 @@ def test_all_four_discs_of_a_small_nucleus_can_be_seen(reaction):
             group, new = set(), {left.pop()}
             while new:
                 group |= new
-                new = {j for j in left if any(math.dist((f["discs"][i]["x"], f["discs"][i]["y"]), (f["discs"][j]["x"], f["discs"][j]["y"])) < 2 for i in new)}
+                new = {j for j in left if any(apart(f["discs"][i], f["discs"][j]) < TOUCH for i in new)}
                 left -= new
             yield [(f["discs"][i]["x"], f["discs"][i]["y"]) for i in group]
     seen = 0

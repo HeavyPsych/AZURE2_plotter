@@ -4,136 +4,165 @@
 //
 // It is no particular reaction, but a possible one. The 13 discs are the same from beginning to end, so none is lost and none changes its colour.
 // All is seen from the centre of mass, which stays where it is: pieces fly apart back to back, light ones fast and heavy ones slowly.
+//
+// The discs are solid balls: they push each other away, so one can be in front of another but never goes through it. A nucleus is held together by a
+// pull toward its middle, like a drop. Pulled less along one direction than across it, the drop gets long: so it wobbles after the collision and
+// tears at the end. A round is calculated in small steps, no further than it is looked at, and only once.
 
 export const TIMES = { meet: 4, breakup: 8.7, end: 13.5 };
 export const STILL = 6.4;      // the compound nucleus, for a picture that does not move
 
 // What leaves first, and where to. The nucleus that is left can fall into three equal pieces (`then`: their directions). None goes to the upper
-// left, where the headline is.
-const EXITS = [
-  { way: 78, out: { red: 1 } },
-  { way: 300, out: { red: 2, yellow: 2 } },
-  { way: 45, wave: true },
-  { way: 312, out: { yellow: 1 } },
-  { way: 62, out: { red: 1 }, then: [114, 234, 354] },
+// left, where the headline is. `turn`: how the two nuclei are turned when they come, in degrees, so that the right discs lie on the right side
+// when it breaks up (found by trying)
+export const EXITS = [
+  { way: 78, out: { red: 1 }, turn: [82, 59] },
+  { way: 300, out: { red: 2, yellow: 2 }, turn: [188, 57] },
+  { way: 45, wave: true, turn: [157, 44] },
+  { way: 294, out: { yellow: 1 }, turn: [283, 62] },
+  { way: 62, out: { red: 1 }, then: [114, 234, 354], turn: [282, 259] },
 ];
-const FROM = 84, SMALL = { red: 2, yellow: 2 };      // the small nucleus comes from below, the large one from above
-const LATER = 1.6;                                   // seconds from the first piece to the other three
-const SNAP = 0.5;                                    // seconds in which two nuclei become one, or one becomes two
+const FROM = 84;                       // the small nucleus comes from below, the large one from above
+const LATER = 1.6;                     // seconds from the first piece to the other three
+const SIDE = 2.02;                     // from the middle of a ball to that of the next one
 
-// ---- shapes: where the discs of a nucleus lie. Each has its middle at 0
-const ring = (n, r, z, turn = 0) => Array.from({ length: n }, (_, i) => { const a = ((i + turn) * 2 * Math.PI) / n; return [r * Math.cos(a), r * Math.sin(a), z]; });
-const shell = [[0, 0, 1.8], ...ring(5, 1.61, 0.805), ...ring(5, 1.61, -0.805, 0.5), [0, 0, -1.8]];      // the corners of an icosahedron
-const SHAPES = {
-  1: [[0, 0, 0]],
-  4: [[0.96, 0, 0.68], [-0.96, 0, 0.68], [0, 0.96, -0.68], [0, -0.96, -0.68]],
-  9: [[0, 0, 0], ...ring(4, 1.42, 0.86), ...ring(4, 1.42, -0.86, 0.5)],
-  12: shell,
-  13: [[0, 0, 0], ...shell],
-};
-const BALL = SHAPES[13];
-// the colour of each disc, by its place in the compound nucleus: one in the middle, one at the top, two rings of five, one at the bottom
-export const KINDS = [..."rryryryryryry"].map((c) => (c === "r" ? "red" : "yellow"));
-const ALL = KINDS.map((_, i) => i);
+// the colour of each disc: the first four are the small nucleus
+export const KINDS = [..."ryryryryryryr"].map((c) => (c === "r" ? "red" : "yellow"));
+const ALL = KINDS.map((_, i) => i), SMALL = ALL.slice(0, 4), LARGE = ALL.slice(4), AXES = [0, 1, 2];
 
 // ---- small helpers
+// Browsers may differ in the last digits of a sine, and that would grow in a long calculation: rounded, all of them get the same round
+const same = (v) => Math.round(v * 1e9) / 1e9;
+const toward = (deg) => [same(Math.cos((deg * Math.PI) / 180)), same(Math.sin((deg * Math.PI) / 180)), 0];
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const soft = (v) => { const s = clamp(v); return s * s * (3 - 2 * s); };
-const toward = (deg) => [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180), 0];
-const add = (p, q, k = 1) => [p[0] + k * q[0], p[1] + k * q[1], p[2] + k * q[2]];
 const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
-const middle = (ps) => ps.reduce((sum, p) => add(sum, p, 1 / ps.length), [0, 0, 0]);
-const centred = (ps) => { const c = middle(ps); return ps.map((p) => add(p, c, -1)); };
+const cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
 
 // How far apart two nuclei are that repel each other, `time` after (or before) they were at rest at the distance `near`: far away the speed is `fast`
 function apart(time, near, fast) {
   const k = (2 * fast * Math.max(0, time)) / near;
   let u = Math.asinh(k);
   for (let i = 0; i < 12; i++) u -= (u + Math.sinh(u) - k) / (1 + Math.cosh(u));
-  return (near / 2) * (1 + Math.cosh(u));
+  return same((near / 2) * (1 + Math.cosh(u)));
 }
 
-// All nuclei turn about one leaning axis, the compound nucleus faster
-const AXIS = [0.36, 0.86, 0.36].map((v, _, a) => v / Math.hypot(...a));
-function turned(p, t, u = AXIS) {
-  const a = 0.35 * t + 5 * soft((t - TIMES.meet) / (TIMES.breakup + 1 - TIMES.meet)), c = Math.cos(a), s = Math.sin(a);
-  const cross = [u[1] * p[2] - u[2] * p[1], u[2] * p[0] - u[0] * p[2], u[0] * p[1] - u[1] * p[0]];
-  return add(add([c * p[0], c * p[1], c * p[2]], cross, s), u, (1 - c) * dot(u, p));
+// ---- how the two nuclei look when they come: four balls, two before the other two, and nine, one in the middle of two rings
+const ring = (n, r, z, turn = 0) => ALL.slice(0, n).map((i) => { const [c, s] = toward(((i + turn) * 360) / n); return [r * c, r * s, z]; });
+const FOUR = [...ring(2, 1.01, 0.714), ...ring(2, 1.01, -0.714, 0.5)], NINE = [[0, 0, 0], ...ring(4, 1.73, 1.05), ...ring(4, 1.73, -1.05, 0.5)];
+// All nuclei turn about one leaning axis. Four balls turn like a wheel, so that none ever hides behind another
+const LEAN = [0.36, 0.861, 0.36], WHEEL = [0, 0, 1];
+const axis = (n) => (n === 4 ? WHEEL : LEAN);
+function turned(p, u, deg) {
+  const [c, s] = toward(deg), w = cross(u, p), d = dot(u, p);
+  return AXES.map((a) => c * p[a] + s * w[a] + (1 - c) * d * u[a]);
 }
 
-// The shape of a nucleus of n discs at a time. Four discs turn like a wheel, so that none ever hides behind another
-const shape = (n, t) => SHAPES[n].map((p) => turned(p, t, n === 4 ? [0, 0, 1] : AXIS));
+// ---- one round
+const STEPS = 120, KEEP = 2;           // steps in a second, and every which one is kept
+const PULL = 34, DRAG = 7;             // how hard a drop is held together, and how soon its balls come to rest in it
 
-// Longer by `b` along a direction and thinner across it
-const stretched = (p, u, b) => add(p.map((v) => v * (1 - b / 2)), u, 1.5 * b * dot(p, u));
+export function calculate({ way, out, wave, then, turn }) {
+  const last = Math.round(TIMES.end * STEPS), { meet, breakup } = TIMES, h = 1 / STEPS, from = toward(FROM), to = toward(way), N = ALL.length;
+  const x = ALL.map(() => [0, 0, 0]), v = ALL.map(() => [0, 0, 0]), kept = [];
+  let drops;                           // the nuclei there are now: { discs, at(t): the middle, front: of four balls, the two before the others }
 
-// ---- which disc goes with which piece
-// From the discs `from`, those that at time t lie furthest in a direction, as many of each colour as asked
-function pick(from, want, way, t) {
-  const u = toward(way), far = (i) => dot(turned(BALL[i], t), u);
-  return Object.entries(want).flatMap(([kind, n]) => from.filter((i) => KINDS[i] === kind).sort((i, j) => far(j) - far(i)).slice(0, n));
-}
-// Each disc of a piece gets the nearest free place in the shape of the piece, at the time t when it leaves the compound nucleus or enters it
-function piece(discs, way, t) {
-  const at = centred(discs.map((i) => turned(BALL[i], t))), pairs = [];
-  at.forEach((p, a) => shape(discs.length, t).forEach((q, b) => pairs.push([Math.hypot(...add(p, q, -1)), a, b])));
-  const place = {}, taken = new Set();
-  for (const [, a, b] of pairs.sort((p, q) => p[0] - q[0])) if (!(a in place) && !taken.has(b)) { place[a] = b; taken.add(b); }
-  return { discs, places: discs.map((_, a) => place[a]), u: toward(way) };
-}
-const rest = (from, gone) => from.filter((i) => !gone.includes(i));
+  const mean = (discs) => AXES.map((a) => { let m = 0; for (const i of discs) m += x[i][a]; return m / discs.length; });
+  // of the discs `among`, those furthest in a direction, as many of each colour as asked
+  const pick = (among, want, u) => Object.entries(want).flatMap(([kind, n]) => among.filter((i) => KINDS[i] === kind).sort((i, j) => dot(x[j], u) - dot(x[i], u)).slice(0, n));
+  const drop = (discs, at) => ({ discs, at, front: discs.length === 4 ? [...discs].sort((i, j) => x[j][2] - x[i][2]).slice(0, 2) : null });
+  // a drop falls into pieces: their middles start where they are and soon move straight apart, each its own way. `share` of the distance is its part,
+  // so that the centre of mass stays with the drop
+  const split = (pieces, ways, share, whole, t0, near, fast) => pieces.map((discs, i) => {
+    const m = mean(discs), c = whole(t0), u = toward(ways[i]);
+    return drop(discs, (t) => {
+      const d = whole(t), k = apart(t - t0, near, fast), s = soft((t - t0) / 0.5);
+      return AXES.map((a) => d[a] + (k / near) * (1 - s) * (m[a] - c[a]) + k * share(discs.length) * s * u[a]);
+    });
+  });
 
-const ENTRANCE = (() => { const small = pick(ALL, SMALL, FROM, TIMES.meet); return [piece(small, FROM, TIMES.meet), piece(rest(ALL, small), FROM + 180, TIMES.meet)]; })();
-const ROUNDS = EXITS.map((e) => {
-  if (e.wave) return e;
-  const first = pick(ALL, e.out, e.way, TIMES.breakup), left = rest(ALL, first);
-  const pieces = [piece(first, e.way, TIMES.breakup), piece(left, e.way + 180, TIMES.breakup)];
-  if (!e.then) return { ...e, pieces };
-  let free = left;
-  const three = e.then.map((way) => { const p = pick(free, SMALL, way, TIMES.breakup + LATER); free = rest(free, p); return piece(p, way, TIMES.breakup + LATER); });
-  return { ...e, pieces, three };
-});
+  // the two nuclei at the start
+  const coming = (share) => (t) => { const d = share * apart(meet - t, 5.8, 9); return from.map((c) => d * c); };
+  [[SMALL, FOUR, coming(LARGE.length / N)], [LARGE, NINE, coming(-SMALL.length / N)]].forEach(([discs, shape, at], k) => {
+    const c = at(0);
+    discs.forEach((i, j) => { const p = turned(shape[j], axis(discs.length), turn[k]); x[i] = AXES.map((a) => c[a] + p[a]); });
+  });
+  drops = [drop(SMALL, coming(LARGE.length / N)), drop(LARGE, coming(-SMALL.length / N))];
 
-// ---- where the discs are
-// Discs of a nucleus never lie quite still: each swings around its place, by `heat`
-const swing = (i, t) => [Math.sin((3.1 + 0.23 * i) * t + 2.4 * i), Math.sin((4.3 - 0.19 * i) * t + 1.7 * i), Math.sin((3.7 + 0.11 * i) * t + 0.9 * i)];
-function nucleus(discs, places, t, heat) {
-  const at = shape(discs.length, t);
-  return centred(discs.map((i, k) => add(at[places[k]], swing(i, t), 0.17 * heat)));
-}
-
-// Two pieces at the distance d, each the further from the centre of mass the lighter it is
-function two(pieces, d, t, heat) {
-  const out = [];
-  for (const p of pieces) nucleus(p.discs, p.places, t, heat).forEach((q, k) => { out[p.discs[k]] = add(q, p.u, d * (1 - p.discs.length / 13)); });
-  return out;
-}
-const between = (a, b, s) => (s <= 0 ? a : s >= 1 ? b : a.map((p, i) => add(p.map((v) => v * (1 - s)), b[i], s)));
-
-function discsAt(t, round) {
-  const { meet, breakup } = TIMES, since = t - meet, after = t - breakup;
-  const heat = 0.2 + 0.8 * soft(since / SNAP) - 0.75 * soft((after - 0.2) / 1.5);
-  // the compound nucleus: long from the collision, it swings back and forth, and gets long again before it breaks
-  const ring1 = since > 0 ? 0.34 * Math.exp(-since / 1.3) * Math.cos(4.2 * since) : 0.34, long = round.wave ? 0 : 0.42 * soft((after + 1.5) / 1.5);
-  let at = nucleus(ALL, ALL, t, heat).map((p) => stretched(stretched(p, toward(FROM), ring1), toward(round.way), long));
-  if (since < SNAP) at = between(two(ENTRANCE, apart(-since, 5.8, 9), t, heat), at, soft(since / SNAP));
-  if (after > 0 && round.pieces) at = between(at, two(round.pieces, apart(after, 3.6, 8.5), t, heat), soft(after / SNAP));
-  if (after > LATER && round.three) {
-    const from = apart(after, 3.6, 8.5) / 13, away = apart(after - LATER, 3.2, 11) / Math.sqrt(3), out = [...at];
-    for (const p of round.three) nucleus(p.discs, p.places, t, heat).forEach((q, k) => { out[p.discs[k]] = add(add(q, p.u, away), round.pieces[1].u, from); });
-    at = between(at, out, soft((after - LATER) / SNAP));
+  let step = 0, fused = Infinity, phase = 0;
+  function next() {
+    const t = step * h, since = t - meet, after = t - breakup;
+    if (step % KEEP === 0) kept.push(x.map((p) => [...p]));
+    if (phase === 0 && since >= 0) { drops = [drop(ALL, () => [0, 0, 0])]; phase = 1; }
+    if (phase === 1 && after >= 0) {
+      phase = 2;
+      if (!wave) {
+        const first = pick(ALL, out, to), left = ALL.filter((i) => !first.includes(i)), a = mean(first), b = mean(left);
+        drops = split([first, left], [way, way + 180], (n) => 1 - n / N, () => [0, 0, 0], t, same(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])), 8.5);
+      }
+    }
+    if (phase === 2 && then && after >= LATER) {
+      phase = 3;
+      const { discs, at } = drops[1]; let free = discs;
+      const three = then.map((w) => { const p = pick(free, { red: 2, yellow: 2 }, toward(w)); free = free.filter((i) => !p.includes(i)); return p; });
+      drops = [drops[0], ...split(three, then, () => same(Math.sqrt(1 / 3)), at, t, 3.4, 11)];
+    }
+    // the compound nucleus: long from the collision, it swings back and forth, and gets long again before it breaks. It is hot, the others are not
+    const swing = since > 0 ? 0.55 * same(Math.exp(-since / 1.5) * Math.cos(4.4 * since)) : 0;
+    const tear = wave || phase !== 1 ? 0 : 0.85 * soft((after + 1.3) / 1.3), three = then && phase === 2 ? 0.5 * soft((after - LATER + 0.8) / 0.8) : 0;
+    const heat = 9 * (0.25 + soft(since / 0.4) - soft((after - 0.2) / 1.2)), spin = 0.35 + 1.1 * soft(since) - 1.1 * soft(after);
+    for (const { discs, at, front } of drops) {
+      const c = at(t), n = at(t + h), w = axis(discs.length).map((a) => a * spin);
+      for (const i of discs) {
+        const r = AXES.map((a) => x[i][a] - c[a]), along = 2 * dot(r, from), across = 2 * dot(r, to), about = cross(w, r);
+        const shake = [Math.sin((3.1 + 0.23 * i) * t + 2.4 * i), Math.sin((4.3 - 0.19 * i) * t + 1.7 * i), Math.sin((3.7 + 0.11 * i) * t + 0.9 * i)];
+        for (const a of AXES) {
+          const rest = front && a === 2 ? (front.includes(i) ? 0.714 : -0.714) : 0;
+          const pull = r[a] - rest - swing * (along * from[a] - r[a]) - tear * (across * to[a] - r[a]) - three * r[a];
+          v[i][a] += h * (heat * same(shake[a]) - PULL * pull - DRAG * (v[i][a] - (n[a] - c[a]) / h - about[a]));
+        }
+      }
+    }
+    const before = x.map((p) => [...p]);
+    for (const i of ALL) for (const a of AXES) x[i][a] += h * v[i][a];
+    // solid balls: two that are too close move apart, each by half of what is missing
+    let close = Infinity;
+    for (let k = 0, most = 1; k < 30 && most > 0.003; k++) {
+      most = 0;
+      for (let i = 1; i < N; i++) for (let j = 0; j < i; j++) {
+        const p = x[i], q = x[j], dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2], dd = dx * dx + dy * dy + dz * dz;
+        if (k === 0 && i >= SMALL.length && j < SMALL.length) close = Math.min(close, dd);
+        if (dd >= SIDE * SIDE) continue;
+        const d = Math.sqrt(dd), m = (SIDE - d) / (2 * d);
+        most = Math.max(most, SIDE - d);
+        p[0] += m * dx; p[1] += m * dy; p[2] += m * dz; q[0] -= m * dx; q[1] -= m * dy; q[2] -= m * dz;
+      }
+    }
+    if (fused === Infinity && close < (SIDE + 0.2) ** 2) fused = t;
+    const m = mean(ALL);
+    for (const i of ALL) for (const a of AXES) { x[i][a] -= m[a]; v[i][a] = (x[i][a] - before[i][a]) / h; }
+    step++;
   }
-  return at;
+  // the places at the time t, and when the two nuclei touched, if they have
+  return (t) => {
+    const at = Math.min((t * STEPS) / KEEP, last / KEEP - 1.001), k = Math.floor(at), s = at - k;
+    while (kept.length < k + 2) next();
+    const [px, py, pz] = AXES.map((a) => (i) => kept[k][i][a] + s * (kept[k + 1][i][a] - kept[k][i][a]));
+    return { discs: ALL.map((i) => ({ x: px(i), y: py(i), z: pz(i) })), fused, drops: drops.map((d) => d.discs) };
+  };
 }
 
-// The picture at a time: the 13 discs in the order of KINDS, the gamma ray, and how much is shown (0 to 1): at the end of a round everything that
-// is still in view fades into the sky, and the next pair comes out of it
+const rounds = EXITS.map(() => null);
+
+// The picture at a time: the 13 discs in the order of KINDS, the gamma ray, whether the sky is full of rays, and how much is shown (0 to 1): at the
+// end of a round everything that is still in view fades into the sky, and the next pair comes out of it
 export function frame(time) {
-  const t = time % TIMES.end, round = ROUNDS[Math.floor(time / TIMES.end) % ROUNDS.length], after = t - TIMES.breakup;
-  const far = Math.max(0, after) * 13, [x, y] = toward(round.way);
+  const t = time % TIMES.end, n = Math.floor(time / TIMES.end) % EXITS.length, after = t - TIMES.breakup, { way, wave } = EXITS[n];
+  const { discs, fused } = (rounds[n] ??= calculate(EXITS[n]))(t), far = Math.max(0, after) * 13, [ux, uy] = toward(way);
   return {
-    discs: discsAt(t, round).map((p) => ({ x: p[0], y: p[1], z: p[2] })),
-    wave: { x: far * x, y: far * y, angle: round.way, shown: Boolean(round.wave) && after >= 0 },
+    discs,
+    wave: { x: far * ux, y: far * uy, angle: way, shown: Boolean(wave) && after >= 0 },
+    rays: t >= fused && after < 0,
     shown: soft(t / 0.8) * soft((TIMES.end - t) / 1.1),
   };
 }

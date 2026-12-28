@@ -61,6 +61,7 @@ with the parameters that come with it. They are not a new fit. The MCMC picture 
 
 | Tab | What you get |
 |---|---|
+| **About** | The way in: what each tab does, the steps to a first figure, why the app was made, how to help, and the BibTeX entry of the AZURE2 paper |
 | **Runs** | A list of your AZURE2 runs, each with its level scheme |
 | **Figure** | Cross sections, S-factors and [angular distributions](docs/user-guide.md#angular-distributions) with data, fits and extrapolations, in any grid of panels, as PDF, PNG or SVG. The [fits of several runs](docs/user-guide.md#fits-of-several-runs) to the same data go into the whole grid at once |
 | **Figure**, [Plotly view](docs/plotly-view.md) | The same figure made interactive, plus 3D surfaces, heat maps and an angle slider, as HTML, PDF, PNG or SVG |
@@ -68,7 +69,6 @@ with the parameters that come with it. They are not a new fit. The MCMC picture 
 | **Spectrum** | The level scheme of the compound nucleus with its outgoing channels, as PDF, SVG, PNG, JPG or CSV |
 | **MCMC** | The chain of an AZURE2 MCMC run: convergence, traces, likelihoods, posteriors, correlations, and comparisons with other chains or with the normal fit |
 | **LaTeX** | Tables of partial widths, of reduced widths with Wigner factors, and of data sets, as `.tex` with a PDF preview |
-| **About** | Why the app was made, what AZURE2 is for, how to help, and the BibTeX entry of the AZURE2 paper |
 
 ## Why use it
 

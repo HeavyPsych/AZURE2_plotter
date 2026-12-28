@@ -112,7 +112,9 @@ finds a server that the other started. `start.sh` does more than start the serve
 | `azplot/chain_fig.py`, `azplot/chain_tables.py` | The figures, CSV files and LaTeX tables of the **MCMC** tab |
 | `azplot/export.py` | The files of an export (`figure_files`): the zip, **Save to folder** and the command line all use it. Also the command line |
 | `web/src/` | The page: one file per tab (four for **MCMC**: `McmcTab`, `McmcViews`, `McmcCompare` and `McmcLook`, the panel at the right) |
-| `web/src/about.js` | What the **About** tab states: links, citation, the table of before and now, and the example at the top. `tests/test_page_logic.py` compares them with the README and these documents, and lets the app read the lines of the example |
+| `web/src/tabs.js` | The tabs in their order. The first is the one that a new browser opens |
+| `web/src/about.js` | What the **About** tab states: links, citation, what every tab does, the steps to a first figure, the table of before and now, and the example. `tests/test_page_logic.py` compares them with the tabs, the README and these documents, and lets the app read the lines of the example |
+| `web/src/AboutWindows.jsx` | The windows of the **About** tab with their drawings. A new tab needs a line in `about.js` and a drawing here |
 | `web/src/layout.js` | What can be done to a layout, as plain functions: grids, series, the fits of several runs |
 | `web/src/levels.js` | The levels of Results in the order of a column, as plain functions |
 | `web/src/latexChoice.js`, `web/src/rowClick.js` | Which channels the **LaTeX** tab has ticked, and what a click on the name of a row does |
@@ -123,7 +125,7 @@ finds a server that the other started. `start.sh` does more than start the serve
 | `web/src/brutalist.css` | The colours, the background and the typeface. Dark and Light are the two lists of variables at its top; every other rule serves both, so a colour written in a rule needs a variable |
 | `web/src/plate/rays.svg`, `web/src/plate/atom.svg` | The two drawings of the sky, made for this app. `rays.svg#light` and `atom.svg#light` give the same drawing in the light colours |
 | `web/src/Atom.jsx` | The turning atom and rays of the **Runs** tab, in place of the still ones. They stop while the window is not in use |
-| `web/src/reaction.js`, `web/src/Reaction.jsx` | The reaction behind the **About** tab. `reaction.js` calculates where every disc is at a time, and holds the list of exits; `tests/test_page_logic.py` checks that no disc is lost, that the centre of mass stays in its place, and that nothing flies behind the headline. `Reaction.jsx` draws it on one canvas, 20 pictures in a second, while the window is in use |
+| `web/src/reaction.js`, `web/src/Reaction.jsx` | The reaction behind the **About** tab. `reaction.js` calculates where every disc is at a time, and holds the list of exits; `tests/test_page_logic.py` checks that no disc is lost, that none goes through another, that the rays are there only with the compound nucleus, that the centre of mass stays in its place, and that nothing flies behind the headline. `Reaction.jsx` draws it on one canvas, 20 pictures in a second, while the window is in use |
 | `web/src/fonts/` | Archivo, Commissioner (Greek letters only) and STIX Two Text, under the SIL Open Font License (texts included) |
 | `start.py`, `start.sh` | Start the app: on every system, and in the background on Linux |
 | `requirements.txt` | The Python packages, three of them with a fixed version and the reason. `start.py` checks them |

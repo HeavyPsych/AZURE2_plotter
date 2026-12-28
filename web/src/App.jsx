@@ -11,9 +11,9 @@ import LatexTab from "./LatexTab.jsx";
 import AboutTab from "./AboutTab.jsx";
 import Reaction from "./Reaction.jsx";
 import { useScheme } from "./LevelScheme.jsx";
+import { TABS, known } from "./tabs.js";
 import { ErrorBoundary, ErrorBox, fmt } from "./ui.jsx";
 
-const TABS = [["runs", "Runs"], ["figure", "Figure"], ["results", "Results"], ["spectrum", "Spectrum"], ["mcmc", "MCMC"], ["latex", "LaTeX"], ["about", "About"]];
 const TONES = [["dark", "Dark"], ["light", "Light"]];      // the two sets of colours in brutalist.css
 // what each tab restores from localStorage (cleared by its error boundary's Reset)
 const SAVED = {
@@ -26,8 +26,8 @@ const SAVED = {
 };
 
 export default function App() {
-  const [savedTab, setTabState] = useLocalStorage("azplot.tab", "runs");
-  const tab = TABS.some(([k]) => k === savedTab) ? savedTab : "runs";
+  const [savedTab, setTabState] = useLocalStorage("azplot.tab", null);
+  const tab = known(savedTab);
   const setTab = useCallback((t) => { setTabState(t); window.history.replaceState(null, "", "#" + t); }, [setTabState]);
   useEffect(() => {
     const fromHash = () => {
@@ -100,6 +100,7 @@ export default function App() {
   // "Customise and download" under a level scheme: the Spectrum tab on that run
   const [spectrumRun, setSpectrumRun] = useState(null);
   const onSpectrum = useCallback((run) => { setSpectrumRun(run); setTab("spectrum"); }, [setTab]);
+  const openTab = (k) => { setLevelAt(null); setSpectrumRun(null); setTab(k); };
   const anyRunning = runs.some((r) => r.status?.running);
   usePoll(refreshRuns, anyRunning ? 5000 : 20000, true, [anyRunning]);
 
@@ -113,7 +114,7 @@ export default function App() {
         <nav>
           {TABS.map(([k, l]) => (
             <button key={k} className={"tab" + (tab === k ? " on" : "")} aria-current={tab === k ? "page" : undefined}
-              onClick={() => { setLevelAt(null); setSpectrumRun(null); setTab(k); }}>{l}</button>
+              onClick={() => openTab(k)}>{l}</button>
           ))}
         </nav>
         <span className="seg look" role="group" aria-label="Colours of the page">
@@ -149,7 +150,7 @@ export default function App() {
         {tab === "mcmc" && <ErrorBoundary storageKeys={SAVED.mcmc}><McmcTab meta={meta} runs={runs} /></ErrorBoundary>}
         {tab === "latex" && <ErrorBoundary storageKeys={SAVED.latex}><LatexTab runs={runs} meta={meta} /></ErrorBoundary>}
         {tab === "about" && <Reaction />}
-        {tab === "about" && <ErrorBoundary storageKeys={[]}><AboutTab build={build.loaded} /></ErrorBoundary>}
+        {tab === "about" && <ErrorBoundary storageKeys={[]}><AboutTab build={build.loaded} runs={runs} loaded={loaded} onTab={openTab} /></ErrorBoundary>}
       </main>
     </div>
   );

@@ -3,6 +3,23 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **The nucleons behind the About tab went through each other** (2026-12-28, seen by the user).
+  - Symptom: discs slid into each other when two nuclei met or one broke up, and a disc behind another one was suddenly in front.
+  - Cause: every disc went in a straight line from its place in one nucleus to its place in the next, and the places themselves were up to 10%
+    closer than two radii.
+  - Fix: the discs are solid balls in space that push each other away (`reaction.js`). A first fix, with the discs flat side by side, had no overlap
+    at all but lost the look of a ball.
+  - Checked: `test_no_ball_ever_enters_another` and `test_no_disc_jumps_from_behind_another_one_to_the_front`, which fail for the old version.
+- **The rays behind the About tab almost doubled the processor time in Firefox** (2026-12-28, found by measuring, before it was finished).
+  - Symptom: it looked right. A round of the reaction took 38 to 41% of one core, and 22 to 26% before the rays came and went.
+  - Cause: not the rays, but their fading and growing. A CSS transition makes 60 pictures a second of a drawing 4600 px wide, the reaction only 20.
+  - Fix: the transitions go in `steps()`, about 20 in a second: 30 and 31%, beside 23 and 25% for the old version at the same time. In Chrome
+    24 and 25%, beside 19 and 20%. All without a graphics card, at 20 to 22 pictures a second. The final version, on a busier
+    computer: 39 and 44% in Firefox, beside 35 and 37%. Chrome varied too much then to compare (30 to 47% for the old version alone).
+- **The first picture of a round came half a second late** (2026-12-28, found by measuring, before it was finished).
+  - Symptom: 554 ms for the first picture of each round of the reaction, and well under 1 ms for all others.
+  - Cause: a round, in which 13 solid discs push each other, was calculated as a whole when its first picture was asked for.
+  - Fix: it is calculated no further than it is looked at, with half as many steps: 0.1 to 0.2 ms for a picture, about 4 ms at most.
 - **In the Plotly view the legend lay on the panel label** (2026-12-28, seen in a grid of angular distributions).
   - Symptom: "p0 Author (1975), E" and then the energy of the corner over the rest of the legend entry. matplotlib was right.
   - Cause: Plotly has no "best" place for a legend. The app put it at the top right, where the panel label stands too.

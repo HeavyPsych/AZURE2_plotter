@@ -15,6 +15,26 @@ width of the level. One colour, amber in the dark and brick red in the light, me
 is decoration: it is the same for every nuclide. In **Runs** it turns slowly, and the rays more slowly the other way, while you use the
 window. Both stand still while you work in another program, to leave the processor to your fits, and if your system asks for less motion.
 
+## About
+
+The first tab, and the one that opens in a browser that has not used the app before. After that, the app opens the tab you used last.
+
+- **The six windows** stand for the other tabs, each with a drawing of what that tab makes. Click one to open the tab. The button above them leads to
+  your runs.
+- **Your first figure** has the four steps from a run to a file. They are the same as in the README.
+- Below are why the app was made, how it works with AZURE2, what it never does, what AZURE2 is for, how to help, and the paper to cite. The table
+  **AZURE2 writes** shows lines as AZURE2 writes them, with what the app adds on the same row. Its numbers are made up.
+
+Behind the page, in the place of the atom, two nuclei meet and form a compound nucleus, and it breaks up, each time in another of five ways: one disc
+of either colour, a group of four, a gamma ray (the wave), or one disc and then three groups of four. The rays shoot out when the two nuclei become
+one, and go out when it breaks up. It is no particular reaction. It stops while you work in another program, and it is a still picture if your system
+asks for less motion.
+
+- **User guide**, **Report a problem**, **Propose a change** and **See the code** open GitHub in a new browser tab. These links and the ones to AZURE2 are the
+  only things in the app that need internet.
+- **Copy BibTeX** copies the entry of the AZURE2 paper.
+- **Your version** gives the version and the build of the page. Name them when you report a problem.
+
 ## Runs
 
 A run is an AZURE2 output folder plus the deck (`.azr`) that produced it.
@@ -328,20 +348,6 @@ there, or when the output of some channels is older than the rest.
   `.tex` as a line that starts with `% Check:`.
 - Your document needs `\usepackage{amsmath, multirow, hhline, makecell, booktabs, longtable, arydshln, graphicx}`. Load `arydshln` after
   `makecell` and `longtable`: the other way round LaTeX stops with "Undefined control sequence" or hangs.
-
-## About
-
-What the app is for, why it was made, what AZURE2 does, and what the app never does. The table at the top shows lines as AZURE2 writes them, with
-what the app adds on the same row. Its numbers are made up.
-
-Behind it, in the place of the atom, two nuclei meet, form a compound nucleus, and it breaks up, each time in another of five ways: one disc of
-either colour, a group of four, a gamma ray (the wave), or one disc and then three groups of four. It is no particular reaction. It stops while
-you work in another program, and it is a still picture if your system asks for less motion.
-
-- **Report a problem**, **Propose a change** and **See the code** open GitHub in a new browser tab. These links and the ones to AZURE2 are the
-  only things in the app that need internet.
-- **Copy BibTeX** copies the entry of the AZURE2 paper.
-- **Your version** gives the version and the build of the page. Name them when you report a problem.
 
 ## Rebuild figures from the command line
 

@@ -1,5 +1,5 @@
 // What the About tab states and what must stay true (tests/test_page_logic.py): the links are those of the README and the documents, the
-// citation is that of the README.
+// citation and the steps to a first figure are those of the README, and every other tab has a window.
 const REPO = "https://github.com/DrivenByBluesDemons/AZURE2_plotter";
 
 export const LINKS = {
@@ -10,7 +10,29 @@ export const LINKS = {
   code: REPO,
   report: `${REPO}/issues`,
   propose: `${REPO}/blob/main/docs/development.md#propose-a-change`,
+  guide: `${REPO}/blob/main/docs/user-guide.md#user-guide`,
 };
+
+// What each of the other tabs does, in their order
+export const WINDOWS = [
+  { tab: "runs", does: "Add your AZURE2 runs: an output folder and the deck that made it." },
+  { tab: "figure", does: "Draw data, fits and extrapolations in any grid of panels, or turn them in 3D." },
+  { tab: "results", does: "See χ² and the widths, with every value above the Wigner limit marked." },
+  { tab: "spectrum", does: "Draw the level scheme of the compound nucleus with its outgoing channels." },
+  { tab: "mcmc", does: "See whether a chain has converged and what it says about the widths." },
+  { tab: "latex", does: "Get tables of widths and data sets, ready to paste into your paper." },
+];
+
+// The button under the headline: the way to the runs. The list is empty until it has been read
+export const begin = (runs, loaded) => (!loaded ? "Open Runs" : !runs.length ? "Add your first run" : runs.length === 1 ? "Open your run" : `Open your ${runs.length} runs`);
+
+// To a first figure. Between ** are the words on the page
+export const STEPS = [
+  "In **Runs**, type the **Output folder** of a run, click **Find decks**, choose the deck and click **Add run**.",
+  "In **Figure**, click a cell of the grid on the left, then **+ Add** in the panel editor on the right.",
+  "Tick the data sets you want and add them to the panel. **Fill grid** makes one panel per data set instead.",
+  "Under **Export** on the left, choose the formats and click **Download**. Several files come in one zip.",
+];
 
 export const BIBTEX = String.raw`@article{Azuma2010,
   author = {Azuma, R. E. and Uberseder, E. and Simpson, E. C. and Brune, C. R. and Costantini, H. and {de Boer}, R. J. and G{\"o}rres, J. and Heil, M. and LeBlanc, P. J. and Ugalde, C. and Wiescher, M.},
@@ -27,7 +49,6 @@ export const BIBTEX = String.raw`@article{Azuma2010,
 export const CHANGES = [
   ["Edit the code to change a small thing, and run it again", "Change it on the page and see it in the figure"],
   ["Write code to compare the fits of several runs", "Tick the runs, and the whole grid shows their fits"],
-  ["Widths in a text file", "Their sum and Wigner factors, with values above 1 marked"],
   ["LaTeX tables made separately", "A finished table to paste into your document"],
   ["MCMC samples in one very large file", "Whether the chain has converged, what it says about the widths, and how it compares with the fit"],
 ];
