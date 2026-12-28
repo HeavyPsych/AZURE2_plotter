@@ -20,11 +20,11 @@ def excited(pair, e2):
     return " ".join([*t[:4], str(e2), *t[5:10], str(float(t[10]) - float(t[4]) + e2), *t[11:]])
 
 
-def seg(file, angle=60.0, isdiff=1, entrance=1, exit=1, energies=(0.1, 9.0), on=1, more=""):
+def seg(file, angle=60.0, isdiff=1, entrance=1, exit=1, energies=(0.1, 9.0), on=1, more="", norm=1.0, vary=0, norm_error=0.0):
     """A line of <segmentsData>. angle: one, or (lowest, highest). more: what AZURE2 reads after the file name"""
     lo, hi = angle if isinstance(angle, (tuple, list)) else (angle, angle)
     phase = " 0.5 0" if isdiff == 2 else ""
-    return f"{on} {entrance} {exit} {energies[0]} {energies[1]} {lo} {hi} {isdiff}{phase} 1.0 0 0 0.0 0.0 0 data/{file}{more}"
+    return f"{on} {entrance} {exit} {energies[0]} {energies[1]} {lo} {hi} {isdiff}{phase} {norm} {vary} {norm_error} 0.0 0.0 0 data/{file}{more}"
 
 
 def block(ecm, theta, fit, data, err, pair=P12C):
@@ -41,9 +41,9 @@ def text(bs):
     return "".join("\n".join(" ".join(f"{x:17.10e}" for x in row) for row in b) + "\n\n" for b in bs)
 
 
-def write_run(folder, sets, pairs=None, tests=(), levels=((0.5, 1, 2.365), (1.5, -1, 3.502)), extraps=None, label="made"):
+def write_run(folder, sets, pairs=None, tests=(), levels=((0.5, 1, 2.365), (1.5, -1, 3.502)), extraps=None, label="made", chi=None):
     """sets: [(line of seg(), block or None)], in deck order. The angles of a block are those of its data file: with isDiff 1 they are lab
-    angles, and are changed here, in the block itself, to the c.m. angles that AZURE2 writes. tests: lines of <segmentsTest>, extraps: {(entrance, exit): [block, ...]}.
+    angles, and are changed here, in the block itself, to the c.m. angles that AZURE2 writes. tests: lines of <segmentsTest>, extraps: {(entrance, exit): [block, ...]}, chi: the text of chiSquared.out.
     Returns (output folder, deck)."""
     pairs = pairs or PAIRS
     out = os.path.join(str(folder), "output")
@@ -64,6 +64,9 @@ def write_run(folder, sets, pairs=None, tests=(), levels=((0.5, 1, 2.365), (1.5,
     for (key, ext), bs in files.items():
         with open(outputs.output_file(out, *key, ext), "w", encoding="utf-8") as f:
             f.write(text(bs))
+    if chi:                                                  # written last, as AZURE2 does
+        with open(os.path.join(out, "chiSquared.out"), "w", encoding="utf-8") as f:
+            f.write(chi)
     return out, deck
 
 

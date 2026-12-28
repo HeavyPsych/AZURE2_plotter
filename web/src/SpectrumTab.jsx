@@ -2,14 +2,15 @@
 // download it. The picture is drawn by azplot/scheme.py (matplotlib), so the preview is the downloaded file.
 import { useEffect, useRef, useState } from "react";
 import { downloadBlob, downloadText, postBlob, postJSON } from "./api.js";
-import { useHistory } from "./hooks.js";
+import { tabStorage, useHistory } from "./hooks.js";
 import { Jpi, useScheme, widthText } from "./LevelScheme.jsx";
 import { Btn, Cap, Check, Color, ErrorBox, Num, Range, Row, Section, Sel, Text } from "./ui.jsx";
 import ScrollPane from "./ScrollPane.jsx";
+import { jpiText, keepLevels } from "./levels.js";
 
 const KEY = "azplot.spectrum";
 // these belong to one run (its levels, its pairs, its energies); the rest of the style is shared by all runs
-const PER_RUN = ["levels", "channels", "level_opts", "channel_opts", "ylim", "title"];
+const PER_RUN = ["levels", "channels", "level_opts", "level_keys", "channel_opts", "ylim", "title"];
 const FORMATS = [["pdf", "PDF"], ["svg", "SVG"], ["png", "PNG"], ["jpg", "JPG"], ["csv", "CSV", "the drawn levels as a table: energy, spin, parity, total and partial widths"]];
 const SIDES = [["top", "Top"], ["right", "Right"], ["bottom", "Bottom"], ["left", "Left"]];
 // the sides of the frame that are drawn; settings from before each side had its own switch hold true or false
@@ -17,10 +18,8 @@ const sides = (frame) => (Array.isArray(frame) ? frame : frame ? SIDES.map(([k])
 const EMPTY = { run: null, style: {}, byRun: {}, name: "spectrum", formats: ["pdf"], dpi: 300 };
 
 function saved() {
-  try {
-    const s = JSON.parse(localStorage.getItem(KEY));
-    return s && typeof s === "object" ? { ...EMPTY, ...s } : EMPTY;
-  } catch { return EMPTY; }
+  const s = tabStorage.get(KEY);
+  return s && typeof s === "object" ? { ...EMPTY, ...s } : EMPTY;
 }
 
 // Changes the entry of one level or channel in level_opts / channel_opts; an entry with nothing left is dropped.
@@ -97,7 +96,7 @@ export default function SpectrumTab({ runs, meta, openRun }) {
   const set = (patch, opt) => hist.set((s) => { const c = s || first.current; return { ...c, ...(typeof patch === "function" ? patch(c) : patch) }; }, opt);
   // the first change needs something to undo to
   useEffect(() => { hist.reset(first.current); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { /* full */ } }, [st]);
+  useEffect(() => { tabStorage.set(KEY, st); }, [st]);
 
   const [info, setInfo] = useState(null);
   const [err, setErr] = useState(null);
@@ -109,6 +108,18 @@ export default function SpectrumTab({ runs, meta, openRun }) {
   const put = (k, v) => set((c) => (PER_RUN.includes(k)
     ? { byRun: { ...c.byRun, [run.id]: { ...c.byRun[run.id], [k]: v } } }
     : { style: { ...c.style, [k]: v } }));
+
+  // the chosen levels stay the same levels when the deck gains or loses one (keepLevels)
+  const [gone, setGone] = useState({});
+  const own = run ? st.byRun[run.id] : null, there = data.id === run?.id ? data.levels : null;
+  useEffect(() => {
+    if (!there || !(own?.levels || Object.keys(own?.level_opts || {}).length)) return;
+    const k = keepLevels({ levels: own.levels, opts: own.level_opts, keys: own.level_keys }, there);
+    if (k.gone.length) setGone((g) => ({ ...g, [run.id]: k.gone }));
+    if (k.levels !== own.levels || k.opts !== own.level_opts || k.keys !== (own.level_keys || k.keys) || !own.level_keys) {
+      set((c) => ({ byRun: { ...c.byRun, [run.id]: { ...c.byRun[run.id], levels: k.levels ?? null, level_opts: k.opts || {}, level_keys: k.keys } } }));
+    }
+  }, [there, own]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!good.length) return <div className="page"><p className="hint">{runs.length ? "None of the runs can be read. See the Runs tab." : "Add a run in the Runs tab first."}</p></div>;
 
@@ -172,6 +183,7 @@ export default function SpectrumTab({ runs, meta, openRun }) {
         <ErrorBox error={data.error} />
         {!data.id && !data.error && <p className="hint">Reading levels…</p>}
         {data.id && !data.levels && <p className="hint">{data.note}</p>}
+        {gone[run.id] && <p className="warn">No longer in this run, so left out: {gone[run.id].map((k) => `${jpiText(k)} at ${k.E.toFixed(3)} MeV`).join(", ")}</p>}
         {data.levels && (
           <>
             <Section title={`Levels (${levels.filter((l) => onLevels.includes(l.index)).length} of ${levels.length})`}

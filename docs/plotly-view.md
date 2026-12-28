@@ -154,7 +154,8 @@ is treated as if AZURE2 had not calculated it.
 - It applies to the curves, the surface, the heat map and the slider of this panel, in Plotly and in matplotlib, and to extrapolated
   curves added by hand. Data and fits stay whole.
 - A surface or heat map made of extrapolated curves covers only this range.
-- **Use this range in every panel** copies it to the whole figure.
+- **Angle range**, below it, does the same for the c.m. angles: only the curves at these angles are used, and the rest of the channel keeps its fit.
+- **Use these ranges in every panel** copies both to the whole figure.
 
 ### Warnings
 

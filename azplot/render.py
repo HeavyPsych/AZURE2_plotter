@@ -23,8 +23,8 @@ from matplotlib.patches import BoxStyle  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 from matplotlib.ticker import ScalarFormatter  # noqa: E402
 
-from . import outputs, physics, style  # noqa: E402
-from .run import ONE_ENERGY, is_distribution  # noqa: E402
+from . import angular, outputs, physics, style  # noqa: E402
+from .run import ONE_ENERGY, find_levels, is_distribution, level_name  # noqa: E402
 from .tex import tex_source  # noqa: E402
 
 RENDER_LOCK = threading.Lock()
@@ -74,13 +74,15 @@ DEFAULT_PANEL = {
     "legend": {"show": True, "loc": "best", "ncol": 1},
     "resonances": {"show": False, "run": None, "levels": "in_range", "color": "#666666", "ls": "--",
                    "lw": 1.0, "alpha": 0.8, "label": "jpi", "label_pos": "top", "rotation": 90,
+                   "level_keys": {},      # {"<number>": {"J", "pi", "E"}} of the chosen levels, for when the deck changes
                    "fontsize": 12, "width_shade": False, "shade_alpha": 0.15},
     "residual": {"show": False, "kind": "pull", "height_ratio": 0.3, "ylim": None, "ylabel": "auto"},
     # AZURE2's extrapolated curves (.extrap) at the angles of this panel's segments, or of its channel view.
     # fit False: they replace the fit curve. color None: the colour of the fit (or the angle) they continue
     # emin, emax: only this energy range of the curves is used (null: open); eframe: Ex | Ecm | Elab, null as x_bottom
+    # amin, amax: only the curves at these c.m. angles, deg (null: open). Curves without an angle are not affected
     "extrap": {"show": False, "fit": True, "label": "extrapolation", "color": None, "ls": "--", "lw": 2.0,
-               "emin": None, "emax": None, "eframe": None},
+               "emin": None, "emax": None, "eframe": None, "amin": None, "amax": None},
     "view": "2d",
     # the channel shown by a non-2D view (Plotly only). run/entrance/exit None: picked automatically.
     # angles: "all" or [min, max] in theta_cm degrees.
@@ -102,6 +104,9 @@ DEFAULT_PANEL = {
 }
 DEFAULT_SERIES = {
     "run": None, "kind": "data", "segment": None, "segment_key": None, "test": None,
+    # kind calc: the angular distribution of a channel at one energy, from the extrapolated curves; near: the points measured within
+    # window (MeV) of that energy. eframe: Elab | Ecm | Ex
+    "entrance": None, "exit": None, "energy": None, "eframe": "Elab", "window": 0.02,
     "label": None, "color": None, "marker": "o", "ms": 5, "mec": "black", "mew": 0.8, "mfc": None,
     "alpha": 1.0, "errorbars": True, "capsize": 3, "elinewidth": 1.0, "ecolor": None,
     "ls": "-", "lw": 2.0, "zorder": None, "in_legend": True, "band_alpha": 0.3, "band_line": True,
@@ -133,6 +138,8 @@ def normalize(layout):
             t.setdefault("shape", "square" if box else "none")
             p = dict(p, text=t)
         q = _merge(DEFAULT_PANEL, {k: v for k, v in p.items() if k != "series"})
+        if q["quantity"] not in ("xs", "S"):
+            raise ValueError(f'quantity must be "xs" (cross section) or "S" (S-factor), not {q["quantity"]!r}')
         q["series"] = [_merge(DEFAULT_SERIES, s) for s in p.get("series") or []]
         panels.append(q)
     lay["panels"] = panels
@@ -346,7 +353,7 @@ def _series_arrays(run, series, warnings):
     if kind in ("extrap", "band"):
         b, t = run.extrap_block(series.get("test"), "band" if kind == "band" else "extrap")
         if t is not None:
-            deck_note(run, (t.entrance, t.exit), "extrap.band" if kind == "band" else "extrap", warnings)
+            deck_note(run, outputs.test_output_key(t), "extrap.band" if kind == "band" else "extrap", warnings)
         if b is None:
             warnings.append(f"no {'.extrap.band' if kind == 'band' else '.extrap'} block for test segment "
                             f"{series.get('test')} in run {run.label}")
@@ -355,12 +362,43 @@ def _series_arrays(run, series, warnings):
             b = _angle_parts(b)[series["_part"]]
         if series.get("_range"):
             b = b[in_range(b, extrap_range(series["_range"], run.kinematics(t.entrance)))]
+            inside = in_angles(b, angle_range(series["_range"]), segment_observable(t, test=True))
+            b = inside if len(inside) else b      # at no chosen angle: with_extraps marks it _off, and it still takes its colour
             if not len(b):
                 warnings.append(f"series '{series.get('label')}': no extrapolated point inside the chosen energy range")
                 return None
         return t.entrance, segment_observable(t, test=True), b, kind
+    if kind in ANGULAR:
+        return _at_one_energy(run, series, warnings)
     warnings.append(f"unknown series kind {kind}")
     return None
+
+
+ANGULAR = ("calc", "near")      # series over the angles of a channel at one energy
+
+
+def _at_one_energy(run, s, warnings):
+    """_series_arrays of the kinds in ANGULAR: the curve as an extrapolated curve, the points as data"""
+    e, x, energy = s.get("entrance"), s.get("exit"), s.get("energy")
+    if run.deck.pairs.get(e) is None or run.deck.pairs.get(x) is None or not isinstance(energy, (int, float)) or not np.isfinite(energy):
+        warnings.append(f"series '{s.get('label')}': choose a channel and an energy")
+        return None
+    kin = run.kinematics(e)
+    ecm = float(kin.to_ecm(s.get("eframe") or "Elab", energy))
+    if s["kind"] == "near":
+        w = abs(float(s.get("window") or 0))
+        b = angular.measured(run, e, x, ecm, w / (kin.lab_factor if (s.get("eframe") or "Elab") == "Elab" else 1.0))
+        if b is None:
+            warnings.append(f"{run.channel_name(e, x)}: no point was measured within {w:g} MeV of {energy:g} MeV")
+            return None
+        return e, "xs_diff", b, "data"
+    b, said = angular.calculated(run, e, x, ecm)
+    warnings += [t for t in said if t not in warnings]
+    if b is not None and s.get("_range"):
+        b = in_angles(b, angle_range(s["_range"]), "xs_diff")
+        if not len(b):
+            b = warnings.append(f"series '{s.get('label')}': no calculated angle inside the chosen angle range")
+    return None if b is None else (e, "xs_diff", b, "extrap")
 
 
 NO_S_FACTOR = ("phase", "ay", "ratio")          # observables that are plotted as they are
@@ -430,6 +468,41 @@ def _auto_ylabel(panel, obs):
     return rf"$\sigma$ ({u})"
 
 
+def in_quantity(lay, quantity):
+    """A normalised layout drawn in another quantity than its panels say (both \u03c3 and S), in place. The limits and the titles typed for
+    the one are wrong for the other. Returns warnings."""
+    out, F = [], lay["figure"]
+    if quantity is None:
+        return out
+    name, other = {"S": "S-factor", "xs": "cross section"}[quantity], False
+    for p in lay["panels"]:
+        if p["quantity"] == quantity:
+            continue
+        other = True
+        if p["ylabel"] not in ("auto", None, ""):
+            out.append(f"panel ({p['row']},{p['col']}): the typed y label belongs to the other quantity, so the {name} figure has its own")
+            p["ylabel"] = "auto"
+        p.update(quantity=quantity, ylim=None)
+    if other and F["supylabel"] not in ("auto", None, "", False):
+        out.append(f"the typed common y label belongs to the other quantity, so the {name} figure has its own")
+        F["supylabel"] = "auto"
+    return out
+
+
+def mixed_kinds(kinds, where):
+    """Integrated and differential values stand on one axis: a warning, or None"""
+    return f"{where} mixes angle-integrated and differential (per steradian) cross sections on one y axis" \
+        if {"xs_int", "xs_diff"} <= set(kinds) else None
+
+
+def mixed_entrances(p, where):
+    """What is wrong when the series of a panel start from different pairs, or None: E_x is right for each, the others are not"""
+    if against_angle(p) or (p["x_bottom"] == "Ex" and not p["x_top"]):
+        return None
+    which = "the top energy axis is" if p["x_bottom"] == "Ex" else "the energy axes are"
+    return f"{where} mixes entrance channels; {which} right for the first series' pair only"
+
+
 # ------------------------------------------------------------------ the bottom axis: an energy, or the angle
 def against_angle(p):
     return p["x_bottom"] == physics.ANGLE
@@ -440,10 +513,11 @@ def energy_frame(p):
     return "Ex" if against_angle(p) else p["x_bottom"]
 
 
-def x_values(p, kin, b, where, warnings):
-    """Where the points of a block stand on the bottom axis of a panel. nan: they have no place there"""
+def x_values(p, kin, b, where, warnings, own=None):
+    """Where the points of a block stand on the bottom axis of a panel. nan: they have no place there. kin: that of the axis, own: that of
+    the series. E_x belongs to the compound nucleus, so every series has its own threshold; E_cm and E_lab are those of the axis."""
     if not against_angle(p):
-        return np.asarray(kin.from_ecm(p["x_bottom"], b[:, 0]), float)
+        return np.asarray((own or kin if p["x_bottom"] == "Ex" else kin).from_ecm(p["x_bottom"], b[:, 0]), float)
     x = np.array(b[:, 2], float)
     if p["xlog"] and (x <= 0).any():
         x[x <= 0] = np.nan
@@ -465,11 +539,18 @@ def fit_to_axis(lay, get_run, channel_views=False):
         if channel_views and p.get("view", "2d") not in ("2d", None):
             p["x_bottom"] = energy_frame(p)
             continue
-        angle, other, series = against_angle(p), [], []
+        angle, other, series, at_one = against_angle(p), [], [], []
         if angle:
             p.update(x_top=None, resonances=dict(p["resonances"], show=False))
         for s in p["series"]:
             run = get_run(s["run"])
+            if s["kind"] in ANGULAR:
+                if not angle:
+                    s = dict(s, _out=True)
+                    if not s.get("_off"):
+                        at_one.append(s["label"] or "a distribution at one energy")
+                series.append(s)
+                continue
             got = _series_arrays(run, s, []) if run is not None and not s.get("_off") else None
             if got is not None and is_distribution(got[2]) != angle:
                 if angle:
@@ -482,6 +563,8 @@ def fit_to_axis(lay, get_run, channel_views=False):
             series.append(s)
         p["series"] = series
         where = f"panel ({p['row']},{p['col']})"
+        if at_one:
+            out.append(f"{where}: {_names(at_one)} is over the angles at one energy, so not drawn against energy: choose Angle (c.m.) under Bottom axis")
         if other and angle:
             out.append(f"{where}: {_names(other)} measured or calculated at one angle, so not drawn against angle: choose an energy under Bottom axis for it")
         elif other:
@@ -535,11 +618,31 @@ def in_range(b, rng):
     return np.ones(len(b), bool) if rng is None else (b[:, 0] >= rng[0] - 1e-9) & (b[:, 0] <= rng[1] + 1e-9)
 
 
-def cut_extrap(curves, rng):
-    """The curves (extrap_curves) with only their points inside rng; a curve without any is left out."""
-    if rng is None:
+def angle_range(X):
+    """The c.m. angles of the .extrap curves a panel uses as (lowest, highest), or None for all"""
+    lim = [float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and np.isfinite(v) else None for v in (X.get("amin"), X.get("amax"))]
+    if lim == [None, None]:
+        return None
+    lo, hi = (o if v is None else v for v, o in zip(lim, (-np.inf, np.inf)))
+    return min(lo, hi), max(lo, hi)
+
+
+def in_angles(b, ang, obs):
+    """The rows of one calculated curve inside a range of angles: those of a distribution, and all or none of a curve at one angle (one lab
+    angle is a slightly other c.m. angle at every energy). What has no angle stays."""
+    if ang is None or not len(b) or obs in ("xs_int", "phase"):
+        return b
+    lo, hi = ang[0] - SAME_ANGLE / 2, ang[1] + SAME_ANGLE / 2
+    if is_distribution(b):
+        return b[(b[:, 2] >= lo) & (b[:, 2] <= hi)]
+    return b if lo <= np.median(b[:, 2]) <= hi else b[:0]
+
+
+def cut_extrap(curves, rng, ang=None):
+    """The curves (extrap_curves) with only their points inside rng, at the angles in ang; a curve without any is left out."""
+    if rng is None and ang is None:
         return curves
-    cut = [dict(c, b=c["b"][in_range(c["b"], rng)]) for c in curves]
+    cut = [dict(c, b=in_angles(c["b"][in_range(c["b"], rng)], ang, "xs_int" if observable(c["isdiff"], test=True) == "xs_int" else "")) for c in curves]
     return [c for c in cut if len(c["b"])]
 
 
@@ -554,7 +657,8 @@ def match_extrap(curves, b, isdiff):
     for c in curves:
         e = c["b"]
         if obs == "xs_int":
-            ok = (isdiff == 3) == (c["isdiff"] == 4)                     # total capture only with total capture
+            # total capture only with total capture; the E1 or E2 part alone (5, 6) has no calculated curve in AZURE2
+            ok = (isdiff == 3) == (c["isdiff"] == 4) and isdiff not in (5, 6)
         else:
             inside = (b[:, 0] >= e[0, 0]) & (b[:, 0] <= e[-1, 0])
             at = b[inside] if inside.any() else b
@@ -656,6 +760,17 @@ def split_angles(series, get_run):
     return out + more
 
 
+def _outside_angles(s, get_run):
+    """Whether a curve added by hand is at an angle that the panel's angle range leaves out: it keeps its place in the list, undrawn"""
+    ang = angle_range(s["_range"]) if s.get("_range") else None
+    run = get_run(s["run"]) if ang and s["kind"] in ("extrap", "band") and s.get("test") is not None else None
+    b, t = run.extrap_block(s["test"], s["kind"]) if run else (None, None)
+    if b is None or not len(b):
+        return False
+    b = _angle_parts(b)[s["_part"]] if s.get("_part") is not None else b
+    return not len(in_angles(b, ang, segment_observable(t, test=True)))
+
+
 def with_extraps(lay, get_run, channel_views=False):
     """The .extrap switches, on a normalised layout, in place (not part of normalize(), whose result is saved).
     Decides p["extrap"]["show"] from the figure's switch, adds the curves that continue each 2D panel's segments as
@@ -665,16 +780,17 @@ def with_extraps(lay, get_run, channel_views=False):
     for p in lay["panels"]:
         X = p["extrap"] = dict(p["extrap"], show=mode == "all" or (mode != "none" and bool(p["extrap"]["show"])))
         if mode == "none":
-            p["series"] = [dict(s, _off=True) if s["kind"] == "extrap" or (s["kind"] == "band" and s.get("test") is not None)
+            p["series"] = [dict(s, _off=True) if s["kind"] in ("extrap", "calc") or (s["kind"] == "band" and s.get("test") is not None)
                            else s for s in p["series"]]
             if p.get("view", "2d") in ("2d", None) and p["series"] and all(s.get("_off") for s in p["series"]):
                 out.append(f"panel ({p['row']},{p['col']}) has only extrapolated curves, and they are hidden, so it is empty")
-        chosen = dict(X, eframe=X["eframe"] or energy_frame(p)) if (X["emin"], X["emax"]) != (None, None) else None
+        chosen = dict(X, eframe=X["eframe"] or energy_frame(p)) if any(X[k] is not None for k in ("emin", "emax", "amin", "amax")) else None
         if chosen:                                 # also for the curves added by hand
-            p["series"] = [dict(s, _range=chosen) if s["kind"] == "extrap" or (s["kind"] == "band" and s.get("test") is not None)
+            p["series"] = [dict(s, _range=chosen) if s["kind"] in ("extrap", "calc") or (s["kind"] == "band" and s.get("test") is not None)
                            else s for s in p["series"]]
         if mode != "none":
             p["series"] = split_angles(p["series"], get_run)
+            p["series"] = [dict(s, _off=True) if _outside_angles(s, get_run) else s for s in p["series"]]
         if not X["show"] or (channel_views and p.get("view", "2d") not in ("2d", None)):
             continue
         colors = auto_colors(p["series"], get_run)
@@ -692,12 +808,12 @@ def with_extraps(lay, get_run, channel_views=False):
         series = list(p["series"])
         for (rid, order), g in segs.items():
             b, seg = g["run"].block(order)
-            deck_note(g["run"], (seg.entrance, seg.exit), "extrap", out)
+            deck_note(g["run"], outputs.segment_output_key(seg), "extrap", out)
             found = [] if b is None or not len(b) else \
-                match_extrap(extrap_curves(g["run"], seg.entrance, seg.exit, segment_observable(seg)), b, seg.isdiff)
+                match_extrap(extrap_curves(g["run"], *outputs.segment_output_key(seg), segment_observable(seg)), b, seg.isdiff)
             rng = extrap_range(chosen, g["run"].kinematics(seg.entrance)) if chosen else None
             notes.check(g["run"], g["run"].segments()[0][order - 1]["label"], found, b, rng)
-            found = cut_extrap(found, rng)
+            found = cut_extrap(found, rng, angle_range(X))
             if found and not X["fit"]:
                 for k in g["fits"]:
                     series[k] = dict(series[k], _off=True)
@@ -708,6 +824,8 @@ def with_extraps(lay, get_run, channel_views=False):
                 series.append(dict(DEFAULT_SERIES, run=rid, kind="extrap", test=c["test"], _part=c["part"], _range=chosen, zorder=3.9,
                                    label=X["label"], color=X["color"] or g["color"], ls=X["ls"], lw=X["lw"]))
         p["series"] = series
+        if angle_range(X) and segs and not any(s["kind"] in ("extrap", "calc") and not s.get("_off") for s in series) and not (notes.no_file or notes.missing):
+            out.append(f"panel ({p['row']},{p['col']}): no extrapolated curve at an angle in the chosen angle range")
     return out + notes.lines()
 
 
@@ -823,7 +941,7 @@ def build_figure(layout, get_run, quantity_override=None):
     lay = normalize(layout)
     get_run = readable(get_run, lay["runs"])
     F = lay["figure"]
-    warnings, meta_axes, legend_items = with_extraps(lay, get_run) + fit_to_axis(lay, get_run) + fits_only(lay), [], []
+    warnings, meta_axes, legend_items = in_quantity(lay, quantity_override) + with_extraps(lay, get_run) + fit_to_axis(lay, get_run) + fits_only(lay), [], []
     one_per_source(lay, get_run)
     rows, cols = max(1, int(F["rows"])), max(1, int(F["cols"]))
 
@@ -901,11 +1019,7 @@ def build_figure(layout, get_run, quantity_override=None):
                             f"Plotly view; matplotlib draws the panel's 2D series")
         elif p.get("view", "2d") not in VIEWS:
             warnings.append(f"panel ({r},{c}): unknown view {p.get('view')!r}; drawn as 2D")
-        quantity = quantity_override or p["quantity"]
-        if quantity != p["quantity"]:
-            p = dict(p, ylim=None)   # the stored limits are in the other quantity's units
-        p = dict(p, quantity=quantity)
-        yf_panel = _yfactor(p)
+        quantity, yf_panel, kinds = p["quantity"], _yfactor(p), []
         kin, isdiff0, ref_entr = None, None, None
         handles = []
         res_any = False
@@ -930,12 +1044,15 @@ def build_figure(layout, get_run, quantity_override=None):
             elif (run.output_dir, entr) != ref_entr and not against_angle(p):
                 k2 = run.kinematics(entr)
                 if abs(k2.lab_factor - kin.lab_factor) > 1e-9 or abs(k2.threshold - kin.threshold) > 1e-9:
-                    warnings.append(f"panel ({r},{c}) mixes entrance channels; the energy axes use the first series' pair")
+                    said = mixed_entrances(p, f"panel ({r},{c})")
+                    if said and said not in warnings:
+                        warnings.append(said)
             color = s["color"] or style.CB_PALETTE[auto_color % len(style.CB_PALETTE)]
             auto_color += 1
             if (kind == "data" and not F["show_data"]) or s.get("_off"):
                 continue        # hidden; skipped after taking its colour, so the others keep theirs
-            x = x_values(p, kin, b, f"panel ({r},{c})", warnings)
+            kinds.append(obs)
+            x = x_values(p, kin, b, f"panel ({r},{c})", warnings, run.kinematics(entr))
             label = _tex(s["label"], warnings, f"panel ({r},{c}) legend label") if s["label"] not in (None, "") else None
             if kind == "data":
                 y, e = series_values("data", b, quantity, obs)
@@ -969,6 +1086,11 @@ def build_figure(layout, get_run, quantity_override=None):
                     ax.plot(x[order], y, linestyle=s["ls"], linewidth=s["lw"], color=color, zorder=z + 0.1)
             if label and s["in_legend"]:
                 handles.append((h, label))
+        if said := mixed_kinds(kinds, f"panel ({r},{c})"):
+            warnings.append(said)
+        for k in ("x", "y"):
+            if p[k + "log"] and any(v is not None and v <= 0 for v in p[k + "lim"] or ()):
+                warnings.append(f"panel ({r},{c}): {k} limits {p[k + 'lim']} cannot be used on a log axis")
         drawn[(r, c)] = (p, kin, isdiff0, handles, res_any)
 
     # 2. scales and limits
@@ -1001,7 +1123,7 @@ def build_figure(layout, get_run, quantity_override=None):
                 warnings.append(f"panel ({r},{c}): no parameters.out levels for resonance markers")
             else:
                 ax.set_xlim(*ax.get_xlim())
-                _draw_resonances(fig, ax, levels, kin, p["x_bottom"], R)
+                _draw_resonances(fig, ax, levels, kin, p["x_bottom"], dict(R, levels=marked_levels(R, levels, warnings, f"panel ({r},{c})")))
 
         # top axis
         top = p["x_top"]
@@ -1100,6 +1222,18 @@ def _unique(items):
             continue
         seen.add(l); out.append((h, l))
     return out
+
+
+def marked_levels(R, levels, warnings, where):
+    """The numbers of the levels that the resonance markers name, as they are now (scheme.same_levels does the same for the level scheme)"""
+    if not isinstance(R["levels"], list) or not R.get("level_keys"):
+        return R["levels"]
+    keys = {i: k for i, k in R["level_keys"].items() if int(i) in R["levels"]}
+    to = find_levels(keys, levels)
+    lost = [level_name(k) for i, k in keys.items() if to.get(int(i)) is None]
+    if lost:
+        warnings.append(f"{where}: no longer in this run, so without a marker: {', '.join(lost)}")
+    return [i for i in (to.get(i, i) for i in R["levels"]) if i is not None]
 
 
 def _draw_resonances(fig, ax, levels, kin, frame, R):

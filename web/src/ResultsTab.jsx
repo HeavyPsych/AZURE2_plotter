@@ -1,8 +1,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { getJSON } from "./api.js";
+import { downloadBlob, getBlob, getJSON } from "./api.js";
+import PublishedView from "./PublishedView.jsx";
 import { usePoll, useLocalStorage } from "./hooks.js";
 import ProgressChart from "./ProgressChart.jsx";
-import { ErrorBox, Problems, Sel, fmt, over, sortHead, times, useSort } from "./ui.jsx";
+import { Btn, ErrorBox, Problems, Sel, fmt, over, sortHead, times, useSort } from "./ui.jsx";
 import { angleText } from "./layout.js";
 import { changeOf, compareColumns, levelColumns, nextSort, pct, sortLevels, sumOf } from "./levels.js";
 import ScrollPane from "./ScrollPane.jsx";
@@ -11,13 +12,36 @@ import LevelScheme, { Jpi } from "./LevelScheme.jsx";
 const heat = (v) => (v == null ? "" : v > 50 ? "h4" : v > 20 ? "h3" : v > 5 ? "h2" : v > 2 ? "h1" : "");
 
 
-function Chi2View({ runId, running }) {
+// Points in no segment, because a limit in the deck was rounded
+const leftOutText = (q) => `${q.n} of ${q.of} points of ${q.file} are in no segment, so AZURE2 fits without them: they lie up to ${q.most.toPrecision(1)}° outside a limit that was rounded in the deck `
+  + `(segment${q.segments.length > 1 ? "s" : ""} ${q.segments.slice(0, 8).join(", ")}${q.segments.length > 8 ? ` and ${q.segments.length - 8} more` : ""})`;
+
+const FAR = 2;           // errors: a free norm that moved further is marked
+export function normsText(rows) {
+  const free = rows.filter((s) => s.norm_free), far = free.filter((s) => Math.abs(s.norm_pull ?? 0) > FAR).length;
+  if (!rows.length) return "";
+  if (!free.length) return rows.every((s) => s.norm === 1) ? "Every norm is fixed at 1." : "Every norm is fixed.";
+  const unknown = free.some((s) => s.norm_now == null) ? " The norms of this fit are not known: chiSquared.out is missing or older." : "";
+  return `${free.length} of ${rows.length} norms ${free.length > 1 ? "are" : "is"} free${far ? `, and ${far} moved further than ${FAR} of ${far > 1 ? "their" : "its"} errors` : ""}.${unknown}`;
+}
+
+function Norm({ s }) {
+  if (!s.norm_free) return <td className="dim" title="fixed in the deck">{fmt(s.norm, 4)}</td>;
+  const err = s.norm_error ? `± ${s.norm_error}%` : "no error";
+  const moved = s.norm_pull != null ? `, moved by ${s.norm_pull > 0 ? "+" : ""}${s.norm_pull.toFixed(1)} errors, which adds ${fmt(s.norm_chi2, 3)} to χ²` : "";
+  return (
+    <td className={Math.abs(s.norm_pull ?? 0) > FAR ? "flag" : ""} title={`free; ${s.deck_norm} ${err} in the deck${moved}`}>
+      {s.norm_now == null ? "–" : fmt(s.norm_now, 4)} <span className="dim">free, {err}</span></td>
+  );
+}
+
+function Chi2View({ runId, running, at }) {
   const [res, setRes] = useState(null);
   const [err, setErr] = useState(null);
   const load = useCallback(() => getJSON(`/api/runs/${runId}/results`)
     .then((r) => { setRes(r); setErr(null); }).catch(setErr), [runId]);
-  usePoll(load, running ? 10000 : 600000, true, [runId]);
-  const rows = useMemo(() => (res?.segments || []).map((s) => ({ ...s, chi2n: over(s.chi2, s.n) })), [res]);
+  usePoll(load, running ? 10000 : 600000, true, [runId, at]);            // at: when the files of the run last changed
+  const rows = useMemo(() => (res?.segments || []).map((s) => ({ ...s, chi2n: over(s.chi2, s.n), norm: s.norm_now ?? s.norm, deck_norm: s.norm })), [res]);
   const [sorted, th] = useSort(rows, "order");
   if (err) return <ErrorBox error={err} />;
   if (!res) return <p className="dim slab">loading…</p>;
@@ -25,7 +49,7 @@ function Chi2View({ runId, running }) {
   const cf = res.chi_file;
   return (
     <div className="slabs">
-      <Problems list={res.problems} />
+      <Problems list={[...res.problems, ...(res.left_out || []).map(leftOutText)]} />
       {res.status?.running && <p className="warn slab">Fit running: these numbers are the snapshot AZURE2 wrote at the last 100-call checkpoint.</p>}
       <section className="slab">
       <table className="tbl">
@@ -43,11 +67,12 @@ function Chi2View({ runId, running }) {
         χ² is computed from the .out columns (data, fit, error) of each segment.{" "}
         {cf ? <>chiSquared.out ({cf.format} format, {cf.rows} rows) gives total {fmt(cf.total, 6)}
           {cf.stale ? <b className="bad"> but it is older than the .out files (stale)</b> : " (up to date)"}.</> : "No chiSquared.out in this folder."}
+        {" "}{normsText(rows)}
       </p>
       <table className="tbl small sticky">
         <thead>
           <tr>{th("order", "#")}{th("channel", "ch")}{th("angle", "θ")}{th("label", "segment")}{th("n", "N")}{th("chi2", "χ²")}{th("chi2n", "χ²/N")}
-            <th>chiSquared.out</th></tr>
+            {th("norm", "norm", "the factor on the data")}<th>chiSquared.out</th></tr>
         </thead>
         <tbody>
           {sorted.map((s) => (
@@ -55,6 +80,7 @@ function Chi2View({ runId, running }) {
               <td>{s.order}</td><td>{s.channel}</td><td>{angleText(s)}</td>
               <td title={s.file}>{s.label}</td><td>{s.n}</td><td>{fmt(s.chi2, 5)}</td>
               <td className={heat(s.chi2n)}>{fmt(s.chi2n, 4)}</td>
+              <Norm s={s} />
               <td className={s.chi2_file != null && s.chi2 != null && Math.abs(s.chi2_file - s.chi2) > 1e-3 * Math.max(1, s.chi2) ? "bad" : "dim"}>
                 {s.chi2_file != null ? fmt(s.chi2_file, 5) : "–"}</td>
             </tr>
@@ -79,17 +105,18 @@ function useLevelSort(name, levels, columns) {
 }
 const FIRST = "The channels inside each level are sorted, and each level goes by its first one", TOTAL = "Levels go by the value in their last row";
 
-function LevelsView({ runId, at, onSpectrum }) {
+function LevelsView({ runId, at, updated, onSpectrum }) {
   const [res, setRes] = useState(null);
   const [err, setErr] = useState(null);
   const [unit, setUnit] = useLocalStorage("azplot.levelUnit", "keV");
   const [pairs, setPairs] = useState(null);     // null: not read yet (the scheme waits, or it would jump)
   const [picked, setPicked] = useState(at ?? null);
-  useEffect(() => {
-    setRes(null); setErr(null);
-    getJSON(`/api/runs/${runId}/levels`).then(setRes).catch(setErr);
-    getJSON(`/api/runs/${runId}/segments`).then((r) => setPairs(r.pairs)).catch(() => setPairs([]));   // thresholds: optional
-  }, [runId]);
+  useEffect(() => {                                // again when AZURE2 has written new files; the table stays on screen meanwhile
+    let live = true;
+    getJSON(`/api/runs/${runId}/levels`).then((r) => { if (live) { setRes(r); setErr(null); } }).catch((e) => { if (live) setErr(e); });
+    getJSON(`/api/runs/${runId}/segments`).then((r) => { if (live) setPairs(r.pairs); }).catch(() => { if (live) setPairs([]); });   // thresholds: optional
+    return () => { live = false; };
+  }, [runId, updated]);
   const columns = useMemo(() => levelColumns(res?.pairs || {}), [res]);
   const [levels, th] = useLevelSort("azplot.levelSort", res?.levels, columns);
   const rows = useRef({});
@@ -144,11 +171,11 @@ function LevelsView({ runId, at, onSpectrum }) {
   );
 }
 
-function ProgressView({ runId, running }) {
+function ProgressView({ runId, running, at }) {
   const [pr, setPr] = useState(null);
   const [err, setErr] = useState(null);
   usePoll(() => getJSON(`/api/runs/${runId}/progress`).then((r) => { setPr(r); setErr(null); }).catch(setErr),
-    running ? 5000 : 600000, true, [runId]);
+    running ? 5000 : 600000, true, [runId, at]);
   if (err && !pr) return <ErrorBox error={err} />;
   if (!pr) return <p className="dim slab">loading…</p>;
   const n = pr.calls.length;
@@ -168,13 +195,15 @@ function CompareView({ runs, a }) {
   const [b, setB] = useState(runs.find((r) => r.id !== a)?.id || null);
   const [res, setRes] = useState(null);
   const [err, setErr] = useState(null);
+  const both = [a, b].map((id) => runs.find((r) => r.id === id)?.status?.updated).join();
+  const shown = useRef(null);
   useEffect(() => {
-    setRes(null); setErr(null);
+    if (shown.current !== `${a} ${b}`) { setRes(null); setErr(null); shown.current = `${a} ${b}`; }        // other runs; new files of these replace the numbers in place
     if (!a || !b) return undefined;
     let live = true;                            // a late answer of the run chosen before is not this run's
     getJSON(`/api/compare?a=${a}&b=${b}`).then((r) => { if (live) setRes(r); }).catch((e) => { if (live) setErr(e); });
     return () => { live = false; };
-  }, [a, b]);
+  }, [a, b, both]);
   const rows = useMemo(() => (res?.segments || []).map((s, i) => ({ ...s, i, d: s.chi2n_a != null && s.chi2n_b != null ? s.chi2n_b - s.chi2n_a : null })), [res]);
   const [sorted, th] = useSort(rows, "i");
   const A = runs.find((r) => r.id === a)?.label, B = runs.find((r) => r.id === b)?.label;
@@ -253,22 +282,33 @@ export default function ResultsTab({ runs, levelAt, onSpectrum }) {
   const [view, setView] = useLocalStorage("azplot.resultsView", "chi2");
   const id = runs.some((r) => r.id === runId) ? runId : runs[0]?.id;
   const run = runs.find((r) => r.id === id);
+  const [report, setReport] = useState({});        // the PDF: { busy, err }
   if (!runs.length) return <div className="page"><p className="hint">Add a run in the Runs tab first.</p></div>;
+  const save = async () => {
+    setReport({ busy: true });
+    try {
+      downloadBlob(await getBlob(`/api/runs/${id}/report?format=pdf`), `${run.label.replace(/[^\w.-]+/g, "_")}_report.pdf`);
+      setReport({});
+    } catch (err) { setReport({ err }); }
+  };
   return (
     <ScrollPane className="page results">
       <div className="toolbar slab">
         <Sel value={id} options={runs.map((r) => [r.id, r.label])} onChange={setRunId} />
         <span className="seg">
-          {[["chi2", "χ²"], ["levels", "Levels"], ["progress", "Fit progress"], ["compare", "Compare"]].map(([k, l]) => (
+          {[["chi2", "χ²"], ["levels", "Levels"], ["published", "Published levels"], ["progress", "Fit progress"], ["compare", "Compare"]].map(([k, l]) => (
             <button key={k} className={view === k ? "on" : ""} onClick={() => setView(k)}>{l}</button>
           ))}
         </span>
+        <Btn onClick={save} busy={report.busy} title="χ² by channel, the data sets that add most to it, levels above the Wigner limit, norms and what to check, on one page">Report (PDF)</Btn>
       </div>
+      <ErrorBox error={report.err} onClose={() => setReport({})} />
       {/* keyed by run: switching run starts each view fresh (no stale table or error from the last run) */}
-      <div className={view === "levels" ? "" : "beside"}>
-      {view === "chi2" && <Chi2View key={id} runId={id} running={run?.status?.running} />}
-      {view === "levels" && <LevelsView key={id} runId={id} at={levelAt?.run === id ? levelAt.index : null} onSpectrum={onSpectrum} />}
-      {view === "progress" && <ProgressView key={id} runId={id} running={run?.status?.running} />}
+      <div className={view === "levels" || view === "published" ? "" : "beside"}>
+      {view === "chi2" && <Chi2View key={id} runId={id} running={run?.status?.running} at={run?.status?.updated} />}
+      {view === "levels" && <LevelsView key={id} runId={id} at={levelAt?.run === id ? levelAt.index : null} updated={run?.status?.updated} onSpectrum={onSpectrum} />}
+      {view === "published" && <PublishedView key={id} runId={id} updated={run?.status?.updated} />}
+      {view === "progress" && <ProgressView key={id} runId={id} running={run?.status?.running} at={run?.status?.updated} />}
       {view === "compare" && (runs.length < 2 ? <p className="hint slab">Add a second run to compare.</p> : <CompareView key={id} runs={runs} a={id} />)}
       </div>
     </ScrollPane>

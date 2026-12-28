@@ -1,5 +1,6 @@
 // Small form controls shared by every tab. They are controlled: value in, onChange(newValue) out.
 import { Component, useEffect, useMemo, useRef, useState } from "react";
+import { tabStorage } from "./hooks.js";
 import { rowClick } from "./rowClick.js";
 
 // `wide`: the label above the controls, for three boxes that do not fit beside it
@@ -213,7 +214,7 @@ export class ErrorBoundary extends Component {
         <ErrorBox error={error} />
         <p>This tab hit an error while drawing. Retry keeps your saved state; Reset clears this tab’s saved state ({keys.join(", ") || "none"}).</p>
         <Btn onClick={() => this.setState({ error: null })}>Retry</Btn>{" "}
-        <Btn kind="danger" onClick={() => { keys.forEach((k) => window.localStorage.removeItem(k)); this.setState({ error: null }); this.props.onReset?.(); }}>Reset this tab</Btn>
+        <Btn kind="danger" onClick={() => { keys.forEach((k) => tabStorage.remove(k)); this.setState({ error: null }); this.props.onReset?.(); }}>Reset this tab</Btn>
       </div>
     );
   }

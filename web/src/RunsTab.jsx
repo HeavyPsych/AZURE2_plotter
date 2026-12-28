@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import LevelScheme, { compound } from "./LevelScheme.jsx";
 import { getJSON, postJSON, sendJSON } from "./api.js";
-import { Btn, ErrorBox, Row, Section, Text, fmt, over } from "./ui.jsx";
+import { Btn, ErrorBox, Problems, Row, Section, Text, fmt, over } from "./ui.jsx";
 import ScrollPane from "./ScrollPane.jsx";
 
 function AddRun({ refresh, first, onAdded }) {
@@ -168,12 +168,15 @@ function Fresh({ id, children }) {
 // run, scheme: the selected run and its levels, which App reads
 export default function RunsTab({ runs, run, scheme, onSelect, loaded, refresh, onLevels, onSpectrum, onAbout }) {
   const nuc = compound(scheme.pairs);
+  const [notes, setNotes] = useState([]);          // what the server has to say about its own files
+  useEffect(() => { getJSON("/api/notes").then((r) => setNotes(r.notes)).catch(() => {}); }, [runs.length]);
   if (!loaded) return <div className="page"><p className="hint">Reading the run list…</p></div>;
   return (
     <ScrollPane className="page">
       <div className={"runs-page" + (runs.length ? "" : " empty")}>
         <div className="runs-col">
           <h1>{runs.length ? "Runs" : "Add your first run"}</h1>
+          <Problems list={notes} />
           {!runs.length && <p className="hint">New here? <button className="link" onClick={onAbout}>What this app is for</button></p>}
           {runs.map((r) => <RunItem key={r.id} r={r} on={r.id === run?.id} select={() => onSelect(r.id)} refresh={refresh} />)}
           <AddRun refresh={refresh} first={!runs.length} onAdded={onSelect} />

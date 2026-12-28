@@ -8,6 +8,7 @@ import ScrollPane from "./ScrollPane.jsx";
 const DEFAULTS = {
   widths: { unit: "keV", signed: true, include_gamma: true, include_zero: false, e_split: null, per_table: null, rotate: true, notes: false, caption: "", label: "" },
   wigner: { include_gamma: false, include_zero: false, e_split: null, per_table: null, rotate: true, notes: false, flag_threshold: 1.0, caption: "", label: "" },
+  published: { unit: "keV", table: null, caption: "", label: "" },
   datasets: { sort: "channel", channels: null, channels_run: null, caption: "", label: "" },
 };
 
@@ -28,8 +29,10 @@ export default function LatexTab({ runs }) {
   const [pdf, setPdf] = useState(null);                 // { url, blob, warnings }: the compiled table, and what does not fit its page
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [tables, setTables] = useState([]);             // the published levels that were typed in Results
   const id = runs.some((r) => r.id === runId) ? runId : runs[0]?.id;
   const o = { ...DEFAULTS[table], ...(opts[table] || {}) };
+  const lit = tables.find((t) => t.name === o.table) || tables[0];
   const setO = (k, v) => setOpts({ ...opts, [table]: { ...o, [k]: v } });
   const ticked = chosenChannels(o, id, channels);
 
@@ -42,6 +45,7 @@ export default function LatexTab({ runs }) {
     getJSON(`/api/runs/${id}/segments`).then((r) => { if (live) setChannels([...new Set(r.segments.map((s) => s.channel))]); }).catch(() => {});
     return () => { live = false; };
   }, [id]);
+  useEffect(() => { if (table === "published") getJSON("/api/published").then((r) => setTables(r.tables)).catch(setErr); }, [table]);
   useEffect(() => () => pdf && URL.revokeObjectURL(pdf.url), [pdf]);
 
   const split = o.e_split;
@@ -53,7 +57,8 @@ export default function LatexTab({ runs }) {
   const generate = async () => {
     setBusy("gen"); setErr(null);
     try {
-      const options = table === "datasets" ? { ...o, channels: ticked, channels_run: undefined } : { ...o, levels: chosen };
+      const options = table === "datasets" ? { ...o, channels: ticked, channels_run: undefined }
+        : { ...o, levels: chosen, ...(table === "published" ? { text: lit?.text, source: lit?.source } : {}) };
       const r = await postJSON("/api/latex", { run: id, table, options });
       setTex(r.tex); setProblems(r.problems || []);
       setPdf(null);
@@ -76,11 +81,18 @@ export default function LatexTab({ runs }) {
         <Section title="Table">
           <Row label="Run"><Sel value={id} options={runs.map((r) => [r.id, r.label])} onChange={setRunId} /></Row>
           <Row label="Table">
-            <Sel value={table} onChange={setTable} options={[["widths", "Partial widths + Γ_tot"], ["wigner", "Reduced widths + Wigner factors"], ["datasets", "Data sets (N, χ²/N)"]]} />
+            <Sel value={table} onChange={setTable} options={[["widths", "Partial widths + Γ_tot"], ["wigner", "Reduced widths + Wigner factors"], ["published", "Levels beside published ones"], ["datasets", "Data sets (N, χ²/N)"]]} />
           </Row>
           <Row label="Caption"><Text value={o.caption} onChange={(v) => setO("caption", v)} width="16em" placeholder="default" /></Row>
           <Row label="Label"><Text value={o.label} onChange={(v) => setO("label", v)} width="10em" mono placeholder={`tab:${table}`} /></Row>
-          {table !== "datasets" && (
+          {table === "published" && (
+            <>
+              {tables.length ? <Row label="Published"><Sel value={lit?.name} options={tables.map((t) => [t.name, t.name])} onChange={(v) => setO("table", v)} width="16em" /></Row>
+                : <p className="hint">There is no table of published levels yet. Type or paste one in Results, under Published levels.</p>}
+              <Row label="Width unit"><Sel value={o.unit} options={["eV", "keV", "MeV"]} onChange={(v) => setO("unit", v)} /></Row>
+            </>
+          )}
+          {table !== "datasets" && table !== "published" && (
             <>
               {table === "widths" && (
                 <>
@@ -137,7 +149,7 @@ export default function LatexTab({ runs }) {
           </Section>
         )}
         <div className="btns">
-          <Btn kind="primary" onClick={generate} busy={busy === "gen"}>Generate</Btn>
+          <Btn kind="primary" onClick={generate} busy={busy === "gen"} disabled={table === "published" && !lit}>Generate</Btn>
         </div>
         {busy === "gen" && table === "wigner" && <p className="dim">Wigner factors need Coulomb functions; the first time per parameters.out takes a few seconds.</p>}
         <ErrorBox error={err} onClose={() => setErr(null)} />

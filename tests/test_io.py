@@ -31,12 +31,12 @@ def test_li7_mapping_old_format(li7):
         assert s["chi2"] / s["n"] == pytest.approx(c["chi2_per_n"], rel=1e-4)
 
 
-def test_energy_frames_reproduce_lab_data(p11b):
-    """E_lab computed from the c.m. column equals the lab energy in the data file, for every point."""
-    segs, _ = p11b.segments()
+def test_energy_frames_reproduce_lab_data(p11b_lab):
+    """E_lab computed from the c.m. column equals the lab energy in the data file, for every point. The run whose data files are still those it was made with."""
+    segs, _ = p11b_lab.segments()
     for s in segs:
-        b, seg = p11b.block(s["order"])
-        kin = p11b.kinematics(seg.entrance)
+        b, seg = p11b_lab.block(s["order"])
+        kin = p11b_lab.kinematics(seg.entrance)
         data = np.loadtxt(seg.path, ndmin=2)
         inside = data[(data[:, 0] >= seg.emin - 1e-9) & (data[:, 0] <= seg.emax + 1e-9)]
         if s["isdiff"] == 1:

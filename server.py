@@ -15,6 +15,7 @@ import mimetypes
 import os
 import re
 import threading
+import time
 import urllib.parse
 import uuid
 import zipfile
@@ -36,7 +37,7 @@ import mcmc_api
 # server when they differ, and the page says so.
 CODE = codehash.code_hash()
 
-from azplot import chain_fig, chain_look, chain_stats, latex, outputs, physics, plotly_fig, render, scheme, style
+from azplot import angular, chain_fig, chain_look, chain_stats, latex, outputs, physics, plotly_fig, published, render, report, scheme, style
 from azplot.azr import find_decks_for_output
 from azplot.export import BOTH, export_layout, figure_files, layout_file
 from azplot.run import Run, pair_levels
@@ -51,6 +52,7 @@ PLOTLY_JS = os.path.join(os.path.dirname(plotly.__file__), "package_data", "plot
 os.makedirs(STATE, exist_ok=True)
 os.makedirs(LAYOUTS, exist_ok=True)
 RUNS_FILE = os.path.join(STATE, "runs.json")
+PUBLISHED_FILE = os.path.join(STATE, "published.json")
 # Windows keeps the types of files in its registry, where .js can be text/plain: a browser refuses such a script
 for _ext, _type in {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2"}.items():
     mimetypes.add_type(_type, _ext)
@@ -87,19 +89,46 @@ _registry_lock = threading.Lock()        # held from reading the run list to wri
 
 
 # ------------------------------------------------------------------ run registry
+_notes = []                              # what the user has to know about the app's own files, until the server stops
+
+
 def _load_registry():
+    """The run list. A damaged one (a power cut while it was written) is put aside and said: the next run that is added would replace it."""
     try:
         with open(RUNS_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
+            reg = json.load(f)
+        if isinstance(reg, list) and all(isinstance(s, dict) and s.get("id") for s in reg):
+            return reg
+    except ValueError:
+        pass
+    except OSError:
         return []
+    aside = f"{RUNS_FILE}.damaged-{time.strftime('%Y%m%d-%H%M%S')}"
+    try:
+        os.replace(RUNS_FILE, aside)
+        _notes.append(f"The list of runs (state/{os.path.basename(RUNS_FILE)}) was damaged and could not be read, so it starts empty. The damaged file is "
+                      f"kept as {os.path.basename(aside)}. Your runs themselves are not touched: add their folders again.")
+    except OSError:
+        pass
+    return []
+
+
+def _save_json(path, what):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(what, f, indent=1)
+        f.flush()
+        os.fsync(f.fileno())             # on the disk before it takes the place of the old file
+    os.replace(tmp, path)
 
 
 def _save_registry(reg):
-    tmp = RUNS_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(reg, f, indent=1)
-    os.replace(tmp, RUNS_FILE)
+    _save_json(RUNS_FILE, reg)
+
+
+@app.get("/api/notes")
+def notes():
+    return dict(notes=_notes)
 
 
 def run_from_spec(spec):
@@ -262,7 +291,7 @@ def run_segments(run_id: str):
         s["band"] = os.path.exists(outputs.output_file(r.output_dir, *outputs.segment_output_key(seg), "out") + ".band")
         s.pop("path", None)
     pairs = [r.pair_info(k) for k in sorted(r.deck.pairs)]
-    return dict(segments=segs, problems=problems, extrap=r.extrap_blocks(), pairs=pairs, spec=spec)
+    return dict(segments=segs, problems=problems, extrap=r.extrap_blocks(), angular=angular.offered(r), pairs=pairs, spec=spec)
 
 
 @app.post("/api/same-data")
@@ -290,17 +319,13 @@ def same_data(body: dict = Body(...)):
 @app.get("/api/runs/{run_id}/results")
 def run_results(run_id: str):
     spec, r = registry_run(run_id)
-    segs, problems = r.segments()
-    chi = r.chi_file()
-    if chi and len(chi["rows"]) == len(segs) and not problems:      # its rows are the segments of the deck that was run
-        for s, c in zip(segs, chi["rows"]):
-            s["chi2_file"] = c["chi2"] if c["chi2"] is not None else (c["chi2_per_n"] * s["n"] if s["n"] else None)
+    chi, segs = r.chi_file(), r.with_chi_file(r.segments()[0])
     for s in segs:
         s.pop("path", None)
     sm = r.summary()
     return dict(summary=sm, segments=segs, chi_file=None if chi is None else
                 dict(format=chi["format"], total=chi["total"], stale=chi["stale"], mtime=chi["mtime"],
-                     rows=len(chi["rows"])), status=r.status(), problems=sm["problems"])
+                     rows=len(chi["rows"])), status=r.status(), problems=sm["problems"], left_out=r.left_out())
 
 
 @app.get("/api/runs/{run_id}/levels")
@@ -311,6 +336,83 @@ def run_levels(run_id: str, observed: int = 1):
     rows = r.wigner_rows(observed=bool(observed))
     pairs = {k: r.pair_info(k) for k in r.deck.pairs}
     return dict(levels=rows, problems=r.level_notes(), pairs={str(k): dict(short=v["short"], tex=v["tex"]) for k, v in pairs.items()})
+
+
+# ------------------------------------------------------------------ published levels, typed by the user (azplot/published.py)
+def _published():
+    try:
+        with open(PUBLISHED_FILE, encoding="utf-8") as f:
+            got = json.load(f)
+        return [t for t in got if isinstance(t, dict) and isinstance(t.get("name"), str)] if isinstance(got, list) else []
+    except FileNotFoundError:
+        return []
+    except ValueError:                      # damaged: kept beside it, and a new one begins
+        os.replace(PUBLISHED_FILE, f"{PUBLISHED_FILE}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
+        return []
+
+
+@app.get("/api/published")
+def published_tables():
+    with _registry_lock:
+        return dict(tables=_published())
+
+
+@app.put("/api/published")
+def save_published(body: dict = Body(...)):
+    """{name, text, source, old}: old is the name of the table that was opened, which this one replaces"""
+    t = {k: str(body.get(k) or "") for k in ("name", "text", "source")}
+    t["name"], old = t["name"].strip()[:80], body.get("old")
+    if not t["name"]:
+        raise HTTPException(400, "Type a name for the table")
+    with _registry_lock:
+        tables = _published()
+        if t["name"] != old and any(x["name"] == t["name"] for x in tables):
+            raise HTTPException(409, f"There is another table {t['name']}")
+        k = next((i for i, x in enumerate(tables) if x["name"] == old), len(tables))
+        _save_json(PUBLISHED_FILE, [*tables[:k], t, *tables[k + 1:]])
+    return dict(ok=True, name=t["name"])
+
+
+@app.delete("/api/published")
+def delete_published(name: str):
+    with _registry_lock:
+        _save_json(PUBLISHED_FILE, [t for t in _published() if t["name"] != name])
+    return dict(ok=True)
+
+
+@app.post("/api/runs/{run_id}/published")
+def compare_published(run_id: str, body: dict = Body(...)):
+    """The levels of a run beside those of a table, which need not be saved. unit: that of the widths in G_text"""
+    _, r = registry_run(run_id)
+    rows, bad = published.read(body.get("text"))
+    unit = body.get("unit") if body.get("unit") in published.SHIFT else "keV"
+    fixed = r.fixed_levels()
+    out = published.beside(rows, r.levels() or [], fixed)
+    for q in out:
+        if q["pub"]:
+            q["pub"] = {**{k: v for k, v in q["pub"].items() if k != "_G"}, "G_text": published.in_unit(q["pub"], unit)}
+    return _finite(dict(rows=out, bad=bad, levels=len(r.levels() or []), fixed=bool(fixed) and len(fixed) == len(r.levels() or [])))
+
+
+def _finite(v):
+    """nan and infinity as null: JSON has no word for them"""
+    if isinstance(v, dict):
+        return {k: _finite(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_finite(x) for x in v]
+    return None if isinstance(v, float) and not math.isfinite(v) else v
+
+
+@app.get("/api/runs/{run_id}/report")
+def run_report(run_id: str, format: str = "pdf"):
+    """The fit on one page (azplot/report.py)"""
+    if format not in ("pdf", "png"):
+        raise HTTPException(400, "The report is a PDF or a PNG")
+    spec, r = registry_run(run_id)
+    if not any(s.get("chi2") is not None for s in r.segments()[0]):
+        raise HTTPException(400, "This run has no output with data yet, so there is nothing to report. Run AZURE2 with data first.")
+    name = re.sub(r"[^\w.-]+", "_", spec.get("label") or "fit").strip("_") or "fit"
+    return Response(report.page(r, spec.get("label") or "", format), media_type=MIME[format], headers=_attachment(f"{name}_report.{format}"))
 
 
 @app.get("/api/runs/{run_id}/progress")
@@ -602,6 +704,12 @@ def make_latex(body: dict = Body(...)):
             tex = latex.datasets_table(r, o.get("caption") or "Data sets included in the fit",
                                        o.get("label") or "tab:datasets", o.get("sort", "channel"),
                                        o.get("channels"))
+        elif body["table"] == "published":
+            rows, bad = published.read(o.get("text"))
+            if bad or not rows:
+                raise HTTPException(400, "The published table cannot be read: " + "; ".join(bad) if bad else "The published table has no levels")
+            tex = latex.published_table(r, rows, o.get("unit", "keV"), o.get("caption") or "Level energies and total widths beside published values",
+                                        o.get("label") or "tab:published", o.get("source") or "", levels)
         else:
             raise HTTPException(400, f"unknown table {body['table']}")
         problems = r.summary()["problems"]
@@ -618,7 +726,7 @@ def latex_pdf(body: dict = Body(...)):
     notes = []
     pdf, log = latex.compile_pdf(body["tex"], notes=notes)
     if pdf is None:
-        return JSONResponse(dict(error="pdflatex failed", log=log), status_code=422)
+        return JSONResponse(dict(error="The table is empty" if log.startswith("There is nothing") else "pdflatex failed", log=log), status_code=422)
     return Response(pdf, media_type="application/pdf", headers=_warnings_header(notes))
 
 
@@ -641,7 +749,9 @@ def _with_run_paths(layout, change):
 
 
 def _layout_path(name):
-    safe = re.sub(r"[^\w.-]+", "_", name).removesuffix(".json").removesuffix(".layout")
+    safe = re.sub(r"[^\w.-]+", "_", name.strip()).removesuffix(".json").removesuffix(".layout")
+    if not re.search(r"[^\W_]", safe):
+        raise HTTPException(400, "Type a name for the figure: at least one letter or digit.")
     return os.path.join(LAYOUTS, safe + ".json")
 
 
@@ -665,9 +775,12 @@ def get_layout(name: str):
     return _with_run_paths(layout, _tilde_as_home)
 
 
+@app.put("/api/layouts")                 # the name as a parameter: one with a slash cannot be part of the address
 @app.put("/api/layouts/{name}")
-def put_layout(name: str, layout: dict = Body(...)):
+def put_layout(name: str, layout: dict = Body(...), replace: int = 1):
     p = _layout_path(name)
+    if not replace and os.path.exists(p):
+        raise HTTPException(409, f"There is a saved figure named {os.path.basename(p)[:-5]} already.")
     try:
         text = json.dumps(_with_run_paths(render.normalize(layout), _home_as_tilde), indent=1)
     except Exception as e:

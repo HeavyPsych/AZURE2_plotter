@@ -99,7 +99,7 @@ main > .reaction ~ .page { position: relative; }
 [data-look="brutalist"] main > .page > .hint { background: var(--sheet); width: fit-content; margin: 0; padding: 16px 24px; }
 [data-look="brutalist"] .preview-bar { background: var(--sheet); padding: 8px 12px; margin-bottom: 12px; }
 [data-look="brutalist"] .center .warnlist { background: var(--sheet); margin: 0 0 12px; padding: 8px 12px 8px 28px; }
-[data-look="brutalist"] .slabs > .warnlist { margin: 0; padding: 12px 24px 12px 40px; }
+[data-look="brutalist"] .slabs > .warnlist { margin: 0; background: var(--sheet); padding: 12px 24px 12px 40px; }
 [data-look="brutalist"] .spane-content { padding-top: 18px; }                    /* clear of the shadow of the top slab */
 [data-look="brutalist"] * { scrollbar-color: var(--edge) transparent; }
 [data-look="brutalist"] .dot { border-color: var(--swatch-line); }

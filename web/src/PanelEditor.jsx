@@ -1,7 +1,11 @@
 // Everything about one panel: y quantity and units, energy frames, limits, labels, resonances, residual, series.
 import { useEffect, useState } from "react";
 import { getJSON } from "./api.js";
-import { FRAME_LABELS, MANY_SETS, angleText, diffAngle, extrapSeries, sameKey, segmentTies, sortSeries, testAngle } from "./layout.js";
+import {
+  angleText, angularSeries, diffAngle, extrapSeries, FRAME_LABELS, insideAngles, MANY_SETS, sameKey, segmentTies,
+  sortSeries, testAngle,
+} from "./layout.js";
+import { jpiText, keepLevels } from "./levels.js";
 import SeriesEditor from "./SeriesEditor.jsx";
 import { Btn, Cap, Check, Color, Num, Range, Row, Section, Sel, Text, fmt, times } from "./ui.jsx";
 import { anglesOf, cameraAt, cameraAtSize, roundCamera, sizeOf, useViews } from "./view3d.js";
@@ -260,7 +264,7 @@ function ExtrapCurves({ p, meta, runs, segs, loadSegs, mode, style, onSeries }) 
     : info?.segments?.find((g) => (s.segment_key ? sameKey(g.segment_key, s.segment_key) : g.order === s.segment)))?.channel);
   if (C?.exit != null) exits.unshift(all.find((t) => t.entrance === C.entrance && t.exit === C.exit)?.channel);
   const channel = channels.includes(pick.channel) || pick.channel === "all" ? pick.channel : exits.find((c) => channels.includes(c)) || "all";
-  const list = all.filter((t) => channel === "all" || t.channel === channel);
+  const ofChannel = all.filter((t) => channel === "all" || t.channel === channel), list = ofChannel.filter((t) => insideAngles(t, style));
   const isOf = (s, t) => s.kind === "extrap" && s.run === runId && s.test === t.index;
   const isOn = (t) => mode !== "none" && p.series.some((s) => isOf(s, t));
   const nOn = list.filter(isOn).length;
@@ -283,6 +287,7 @@ function ExtrapCurves({ p, meta, runs, segs, loadSegs, mode, style, onSeries }) 
           <div className="levellist datasets">
             {list.map((t) => <Check key={t.index} value={isOn(t)} label={t.label.replace(" extrap", "")} title={`${t.n} energies`} onChange={(v) => (v ? add : remove)([t])} />)}
           </div>
+          {list.length < ofChannel.length && <p className="hint">{ofChannel.length - list.length} more outside the angle range.</p>}
           {nOn > 0 && <p className="hint">Change the colour, line and legend label of an added curve under Series.</p>}
         </>
       )}
@@ -298,8 +303,8 @@ function Extrapolation({ p, set, meta, view, flat, mode, shown, onShow, onRangeA
   // the energy the limits are in is written down with them: another bottom axis later does not move the range
   const frame = X.eframe || (p.x_bottom === "angle" ? "Ex" : p.x_bottom);
   const setE = (k, v) => set("extrap", { ...X, eframe: frame, [k]: v });
-  const limited = X.emin != null || X.emax != null;
-  const byHand = p.series.some((s) => s.kind === "extrap");
+  const limited = X.emin != null || X.emax != null, angles = X.amin != null || X.amax != null;
+  const byHand = p.series.some((s) => s.kind === "extrap" || s.kind === "calc");
   return (
     <>
       <Row label="Show" title="the curve calculated without data that continues each fit, over its whole energy range">
@@ -312,8 +317,11 @@ function Extrapolation({ p, set, meta, view, flat, mode, shown, onShow, onRangeA
             <Num value={X.emin} nullable placeholder="lowest" width={76} onChange={(v) => setE("emin", v)} /> to
             <Num value={X.emax} nullable placeholder="highest" width={76} onChange={(v) => setE("emax", v)} /></Row>
           <Row label="Range is in"><Sel value={frame} options={FRAME_OPTS} onChange={(v) => setX("eframe", v)} /> MeV</Row>
-          {onRangeAll && <Btn onClick={() => onRangeAll({ emin: X.emin, emax: X.emax, eframe: frame })}>{limited ? "Use this range in every panel" : "Use all energies in every panel"}</Btn>}
-          {!flat && limited && (view === "surface" || view === "heatmap") && <p className="hint">The {view === "surface" ? "surface" : "map"} covers only this range where it is made of extrapolated curves.</p>}
+          <Row label="Angle range" title="only the extrapolated curves at these c.m. angles are used, in this panel; an angular distribution is cut at them. An empty box is open. Curves without an angle, such as angle-integrated ones, stay">
+            <Num value={X.amin} nullable placeholder="lowest" width={76} step={5} min={0} max={180} onChange={(v) => setX("amin", v)} /> to
+            <Num value={X.amax} nullable placeholder="highest" width={76} step={5} min={0} max={180} onChange={(v) => setX("amax", v)} /> ° c.m.</Row>
+          {onRangeAll && <Btn onClick={() => onRangeAll({ emin: X.emin, emax: X.emax, eframe: frame, amin: X.amin, amax: X.amax })}>{limited || angles ? "Use these ranges in every panel" : "Use all energies and angles in every panel"}</Btn>}
+          {!flat && (limited || angles) && (view === "surface" || view === "heatmap") && <p className="hint">The {view === "surface" ? "surface" : "map"} covers only these ranges where it is made of extrapolated curves.</p>}
         </>
       )}
       {shown && (
@@ -337,10 +345,42 @@ function Extrapolation({ p, set, meta, view, flat, mode, shown, onShow, onRangeA
   );
 }
 
-function jpi(l) {
-  const twoJ = Math.round(2 * l.J);
-  const j = twoJ % 2 === 0 ? `${twoJ / 2}` : `${twoJ}/2`;
-  return `${j}${l.pi > 0 ? "⁺" : "⁻"}`;
+// The angular distribution of a channel at any energy, made of the run's calculated curves at single angles
+function AtOneEnergy({ p, meta, runs, segs, loadSegs, onChange }) {
+  const [pick, setPick] = useState({ eframe: "Elab", points: true, window: 0.02 });
+  const own = p.series.map((s) => s.run).find((id) => runs.some((r) => r.id === id));
+  const runId = runs.some((r) => r.id === pick.run) ? pick.run : own || runs[0]?.id;
+  useEffect(() => { if (runId) loadSegs(runId); }, [runId, loadSegs]);
+  if (!runs.length) return <p className="hint">Add a run in the Runs tab first.</p>;
+  const channels = segs[runId]?.angular, ch = channels?.find((c) => `${c.entrance}-${c.exit}` === pick.channel) || channels?.[0];
+  const set = (more) => setPick((s) => ({ ...s, ...more }));
+  const fits = !p.series.length || p.x_bottom === "angle";
+  const [lo, hi] = ch ? ch.range[pick.eframe] : [0, 0], E = pick.energy, inside = E != null && E >= lo - 1e-9 && E <= hi + 1e-9;
+  const add = () => onChange({
+    ...p, ...(p.x_bottom === "angle" ? {} : { x_bottom: "angle", xlim: null, xlog: false, xlabel: "auto" }),
+    series: [...p.series, ...angularSeries(meta, p.series, runId, ch, { energy: E, eframe: pick.eframe, window: pick.points ? pick.window : 0 })],
+  });
+  return (
+    <>
+      <Row label="Run"><Sel value={runId} options={runs.map((r) => [r.id, r.label])} onChange={(v) => set({ run: v, channel: null })} width="15em" /></Row>
+      {!channels ? <p className="dim">loading curves…</p> : !ch ? (
+        <p className="hint">This run has no channel with calculated curves at three or more angles. Add test segments at more angles to the deck and run AZURE2 without data (menu choice 3).</p>
+      ) : (
+        <>
+          <Row label="Channel"><Sel value={`${ch.entrance}-${ch.exit}`} options={channels.map((c) => [`${c.entrance}-${c.exit}`, `${c.channel} (${c.angles} angles)`])} onChange={(v) => set({ channel: v })} /></Row>
+          <Row label="Energy"><Num value={E ?? null} nullable step={0.1} width={76} placeholder="MeV" onChange={(v) => set({ energy: v })} />
+            <Sel value={pick.eframe} options={FRAME_OPTS} onChange={(v) => set({ eframe: v })} /> MeV</Row>
+          <p className="hint">Calculated from {fmt(lo, 4)} to {fmt(hi, 4)} MeV, at {ch.angles} angles from {fmt(ch.theta[0], 3)}° to {fmt(ch.theta[1], 4)}°. Between them the curve is interpolated.</p>
+          <Row label="Data points" title="the points of this channel measured this close to the energy, from every data set">
+            <Check value={pick.points} onChange={(v) => set({ points: v })} label="within" />
+            {pick.points && <><Num value={pick.window} step={0.01} min={0} width={64} onChange={(v) => set({ window: v })} /> MeV</>}</Row>
+          {!fits && <p className="hint">This panel is drawn against energy. Use an empty panel, or choose Angle (c.m.) under Bottom axis.</p>}
+          {E != null && !inside && <p className="warn">This energy was not calculated.</p>}
+          <Btn kind="primary" onClick={add} disabled={!fits || !inside}>Add the distribution</Btn>
+        </>
+      )}
+    </>
+  );
 }
 
 function Resonances({ p, set, meta, runs, layoutRuns }) {
@@ -359,6 +399,12 @@ function Resonances({ p, set, meta, runs, layoutRuns }) {
   }, [runId, known]);
   const setR = (k, v) => set("resonances", { ...R, [k]: v });
   const chosen = Array.isArray(R.levels) ? R.levels : null;
+  // the chosen levels stay the same levels when the deck gains or loses one
+  useEffect(() => {
+    if (!levels || !chosen) return;
+    const k = keepLevels({ levels: chosen, keys: R.level_keys }, levels);
+    if (k.levels !== chosen || k.keys !== (R.level_keys || null)) set("resonances", { ...R, levels: k.levels, level_keys: k.keys });
+  }, [levels, chosen]); // eslint-disable-line react-hooks/exhaustive-deps
   const runOpts = [[null, "same as first series"], ...Object.keys({ ...layoutRuns, ...Object.fromEntries(runs.map((r) => [r.id, 1])) })
     .map((id) => [id, runs.find((r) => r.id === id)?.label || layoutRuns[id]?.label || id])];
   return (
@@ -383,7 +429,7 @@ function Resonances({ p, set, meta, runs, layoutRuns }) {
                   </span>
                   {levels.map((l) => (
                     <Check key={l.index} value={chosen.includes(l.index)}
-                      label={`${jpi(l)}  E_x = ${l.E.toFixed(3)} MeV  (Γ ${fmt(times(l.total_width, 1e3), 3)} keV)`}
+                      label={`${jpiText(l)}  E_x = ${l.E.toFixed(3)} MeV  (Γ ${fmt(times(l.total_width, 1e3), 3)} keV)`}
                       onChange={(v) => setR("levels", v ? [...chosen, l.index] : chosen.filter((x) => x !== l.index))} />
                   ))}
                 </>
@@ -422,6 +468,8 @@ export default function PanelEditor({ p, index, meta, runs, segs, loadSegs, layo
     if (v !== "2d" && !C.run && !p.series.length && runs.length) C.run = runs[0].id;
     onChange({ ...p, view: v, channel: C });
   };
+  // a title typed for one quantity or unit is wrong for another
+  const ownLabel = ["auto", "", null, undefined].includes(p.ylabel) ? {} : { ylabel: "auto" };
   const units = p.quantity === "S" ? meta.s_units : meta.xs_units;
   const setSeries = (series) => onChange({ ...p, series });
   // in the channel views this is the first thing under Channel (it is what the height or the colour shows)
@@ -429,11 +477,11 @@ export default function PanelEditor({ p, index, meta, runs, segs, loadSegs, layo
     <>
       <Row label="Quantity">
         <span className="seg">
-          <button className={p.quantity === "xs" ? "on" : ""} onClick={() => p.quantity !== "xs" && onChange({ ...p, quantity: "xs", y_unit: null, ylim: null })}>Cross section</button>
-          <button className={p.quantity === "S" ? "on" : ""} onClick={() => p.quantity !== "S" && onChange({ ...p, quantity: "S", y_unit: null, ylim: null })}>S-factor</button>
+          <button className={p.quantity === "xs" ? "on" : ""} onClick={() => p.quantity !== "xs" && onChange({ ...p, quantity: "xs", y_unit: null, ylim: null, ...ownLabel })}>Cross section</button>
+          <button className={p.quantity === "S" ? "on" : ""} onClick={() => p.quantity !== "S" && onChange({ ...p, quantity: "S", y_unit: null, ylim: null, ...ownLabel })}>S-factor</button>
         </span>
       </Row>
-      <Row label="Unit"><Sel value={p.y_unit} options={[[null, `default (${units[p.quantity === "S" ? 0 : 1]})`], ...units]} onChange={(v) => onChange({ ...p, y_unit: v, ylim: null })} /></Row>
+      <Row label="Unit"><Sel value={p.y_unit} options={[[null, `default (${units[p.quantity === "S" ? 0 : 1]})`], ...units]} onChange={(v) => onChange({ ...p, y_unit: v, ylim: null, ...ownLabel })} /></Row>
     </>
   );
   const flat = view === "2d" || renderer !== "plotly";
@@ -492,6 +540,11 @@ export default function PanelEditor({ p, index, meta, runs, segs, loadSegs, layo
             onDuplicate={() => setSeries([...p.series.slice(0, i + 1), { ...s }, ...p.series.slice(i + 1)])} />
         ))}
       </Section>
+      {view === "2d" && (
+        <Section title="Angular distribution at an energy" open={false}>
+          <AtOneEnergy p={p} meta={meta} runs={runs} segs={segs} loadSegs={loadSegs} onChange={onChange} />
+        </Section>
+      )}
       {view === "2d" && extrapolation}
       <Section title="Title" right={<span className="dim">{p.title_show === false ? "hidden" : p.title ? "" : "none"}</span>}>
         <Row label="Show" title="the text is kept while it is hidden"><Check value={p.title_show !== false} onChange={(v) => set("title_show", v)} /></Row>

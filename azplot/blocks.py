@@ -7,7 +7,11 @@ file against the deck's angle, and the energies against the deck's range.
 """
 from __future__ import annotations
 
+import os
+
 import numpy as np
+
+from . import outputs
 
 UCONV = 931.494088          # MeV, the value in AZURE2's Constants.h
 ANGLE_TOL = 0.005           # deg
@@ -53,18 +57,75 @@ def fits(deck, seg, block, test=False):
     return bool(np.all((theta[ok] >= lo[ok] - ANGLE_TOL) & (theta[ok] <= hi[ok] + ANGLE_TOL)))
 
 
-def file_energies(seg):
-    """Lab energies AZURE2 reads for a data segment (its points inside the energy and angle limits), or None."""
+def _read_points(path):
     out = []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for ln in f:
+            t = ln.split("#", 1)[0].split()
+            if len(t) >= 4:
+                out.append((float(t[0]), float(t[1])))
+    return np.array(out).reshape(-1, 2)
+
+
+def file_points(path):
+    """(lab energy, angle) of every point of a data file, as they stand in it, or None."""
     try:
-        with open(seg.path, encoding="utf-8", errors="replace") as f:
-            for ln in f:
-                t = ln.split("#", 1)[0].split()
-                if len(t) >= 4:
-                    out.append((float(t[0]), float(t[1])))
+        return outputs.cached("points", path, _read_points)
     except (OSError, ValueError):
         return None
-    return np.array([e for e, th in out if seg.emin <= e <= seg.emax and seg.amin <= th <= seg.amax])
+
+
+def selected(seg, points):
+    """Which of these points AZURE2 reads for a data segment: those inside its energy and angle limits."""
+    e, th = points[:, 0], points[:, 1]
+    return (e >= seg.emin) & (e <= seg.emax) & (th >= seg.amin) & (th <= seg.amax)
+
+
+def file_energies(seg):
+    """Lab energies AZURE2 reads for a data segment (its points inside the energy and angle limits), or None."""
+    points = file_points(seg.path)
+    return None if points is None else points[selected(seg, points), 0]
+
+
+JUST_OUTSIDE = 0.01         # deg: a point this close to a limit was meant to be inside; decks and files round differently
+
+
+def left_out(deck):
+    """Points that miss the limits of a segment by a rounding, and are in no other segment: AZURE2 fits without them. One entry for
+    each data file: {file, n, of (points of the file), angles, most (how far outside the furthest one is, deg), segments (their numbers)}."""
+    files, out = {}, []
+    for s in deck.active_data_segments():
+        files.setdefault(s.path, []).append(s)
+    for path, segs in files.items():
+        points = file_points(path)
+        if points is None or not len(points):
+            continue
+        free, far, near = np.ones(len(points), bool), np.full(len(points), np.inf), np.zeros(len(points), int)
+        for s in segs:
+            free &= ~selected(s, points)
+            e, th = points[:, 0], points[:, 1]
+            d = np.where((e >= s.emin) & (e <= s.emax), np.maximum(s.amin - th, th - s.amax), np.inf)
+            closer = d < far
+            far[closer], near[closer] = d[closer], s.index
+        lost = free & (far <= JUST_OUTSIDE)
+        if lost.any():
+            out.append(dict(file=os.path.basename(segs[0].raw_path), n=int(lost.sum()), of=len(points), angles=len(np.unique(points[lost, 1])),
+                            most=float(far[lost].max()), segments=sorted({int(k) for k in near[lost]})))
+    return out
+
+
+def nothing_selected(seg):
+    """Why AZURE2 leaves out a segment that has no point inside its limits, or None if it has some (or its file cannot be read)."""
+    points = file_points(seg.path)
+    if points is None or selected(seg, points).any():
+        return None
+    name, e = os.path.basename(seg.raw_path), points[:, 0]
+    inside = points[(e >= seg.emin) & (e <= seg.emax), 1]
+    if not len(inside):
+        return f"{name}: segment {seg.index} selects no point of its file, because none is between {seg.emin:g} and {seg.emax:g} MeV"
+    miss = np.maximum(seg.amin - inside, inside - seg.amax)
+    return (f"{name}: segment {seg.index} selects no point of its file. Its angle limits are {seg.amin:.10g} to {seg.amax:.10g}°, "
+            f"the nearest angle in the file is {inside[np.argmin(miss)]:.10g}°")
 
 
 def _table(ok):

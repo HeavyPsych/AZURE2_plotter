@@ -79,6 +79,11 @@ def segment_output_key(seg):
     return seg.entrance, (-1 if seg.isdiff == 3 else seg.exit)
 
 
+def test_output_key(t):
+    """The same for a test segment, which numbers total capture 4"""
+    return t.entrance, (-1 if t.isdiff == 4 else t.exit)
+
+
 def output_file(output_dir, entrance, exit_key, ext="out"):
     name = f"AZUREOut_aa={entrance}_TOTAL_CAPTURE" if exit_key == -1 else f"AZUREOut_aa={entrance}_R={exit_key}"
     return os.path.join(output_dir, f"{name}.{ext}")
@@ -89,7 +94,8 @@ def _read_chi(path):
     """Both formats:
     AZURE2-main CSV:  "k,chi2,N,norm,normchi2" + "Total-Chi-Squared: ..."
     older builds:     "Segment #k Chi-Squared/N: x" + "Total Chi-Squared: x"
-    Returns dict(format, rows=[{key, chi2|None, chi2_per_n|None, n|None, norm}], total)."""
+    Returns dict(format, rows=[{key, chi2|None, chi2_per_n|None, n|None, norm, norm_chi2}], total). key: the number of the segment
+    among all lines of <segmentsData>, also those that are off. A line that is cut off, in a file that is being written, is left out."""
     rows, total, fmt = [], None, None
     with open(path, encoding="utf-8", errors="replace") as f:
         for ln in f:
@@ -97,14 +103,15 @@ def _read_chi(path):
             if s.startswith("Segment #"):
                 fmt = "old"
                 m = re.match(r"Segment #\s*(\d+)\s+Chi-Squared/N:\s*(\S+)", s)
-                if m:
-                    rows.append(dict(key=int(m.group(1)), chi2=None, chi2_per_n=float(m.group(2)), n=None, norm=None))
+                if m and math.isfinite(_number(m.group(2))):
+                    rows.append(dict(key=int(m.group(1)), chi2=None, chi2_per_n=float(m.group(2)), n=None, norm=None, norm_chi2=None))
             elif s[:1].isdigit() and "," in s:
                 fmt = "new"
-                p = s.split(",")
-                rows.append(dict(key=int(p[0]), chi2=float(p[1]), n=int(float(p[2])),
-                                 chi2_per_n=float(p[1]) / max(int(float(p[2])), 1),
-                                 norm=float(p[3]) if len(p) > 3 else None))
+                p = [_number(v) for v in s.split(",")]
+                if len(p) < 3 or not ln.endswith("\n") or not math.isfinite(p[0]) or not math.isfinite(p[2]):
+                    continue
+                rows.append(dict(key=int(p[0]), chi2=p[1], n=int(p[2]), chi2_per_n=p[1] / max(int(p[2]), 1),
+                                 norm=p[3] if len(p) > 3 else None, norm_chi2=p[4] if len(p) > 4 else None))
             elif s.startswith("Total-Chi-Squared:") or s.startswith("Total Chi-Squared:"):
                 try:
                     total = float(s.split(":")[1].split()[0])
@@ -174,6 +181,21 @@ def _read_parameters(path):
 
 def read_parameters(path):
     return cached("params", path, _read_parameters)
+
+
+def _cut_parameters(path):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    levels = read_parameters(path)
+    last = [ln for ln in text.splitlines() if ln.strip()][-1:] or [""]
+    # every row of a channel ends with g_ext; a level without any channel is one whose rows are not there yet
+    return bool(levels) and (not text.endswith("\n") or bool(re.search(r"\bR\s*=", last[0]) and "g_ext" not in last[0] and "g_ext" in text)
+                             or bool(_ANY_LEVEL_RE.search(last[0])))
+
+
+def cut_parameters(path):
+    """Whether parameters.out ends in the middle: AZURE2 is still writing it, or was stopped, and the last levels are missing."""
+    return cached("cut params", path, _cut_parameters)
 
 
 # ---------------------------------------------------------------- run.log

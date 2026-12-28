@@ -363,7 +363,7 @@ def datasets_table(run, caption="Data sets included in the fit", label="tab:data
             name = _pair_label(ss[0]["channel_tex"])
             chcell = (f"\\multirow{{{len(ss)}}}{{*}}{{{name}}}" if len(ss) > 1 and not long else name) if k == 0 else ""
             src = tex_escape(s["source"] or s["file"])
-            ang = "{:.4g} to {:.4g} (c.m.)".format(*s["theta_range"]) if s["dist"] else f"{s['angle']:g}" if s["isdiff"] == 1 else \
+            ang = "{:.4g} to {:.4g} (c.m.)".format(*s["theta_range"]) if s["dist"] else s["angle_text"].replace("° c.m.", " (c.m.)").rstrip("°") if s["isdiff"] == 1 else \
                 f"{s['angle']:g} (c.m.)" if s["isdiff"] in (4, 7, 8) else "--"
             e = list(dict.fromkeys(f"{v:.3f}" for v in s.get("elab_range", [s["emin_lab"], s["emax_lab"]])))         # one energy: once
             L.append(f"{chcell} & {src} & {ang} & {'--'.join(e)} & {s['n']} & "
@@ -376,6 +376,26 @@ def datasets_table(run, caption="Data sets included in the fit", label="tab:data
     L.append(f"\\hline\\hline\n\\multicolumn{{4}}{{r}}{{all data}} & {n} & {fmt_num(tot / max(n, 1), 3)} \\\\\n")
     L.append("\\end{longtable}\n}\n" if long else
              f"\\hline\n\\end{{tabular}}\n\\caption{{{caption}}}\n\\label{{{label}}}\n\\end{{table}}\n")
+    return _wrap(["".join(L)])
+
+
+def published_table(run, rows, unit="keV", caption="Level energies and total widths beside published values", label="tab:published", source="", level_indices=None):
+    """rows: published.read(). The published numbers keep the digits and errors they were typed with.
+    level_indices: only these levels of the run."""
+    from . import published
+    f, digits = WIDTH_UNITS[unit], 4
+    L = ["\\begin{table}[h!]\n\\centering\n\\small\n\\renewcommand{\\arraystretch}{1.2}\n\\begin{tabular}{ccccc}\n\\hline\n",
+         f" & \\multicolumn{{2}}{{c}}{{$E_x$ (MeV)}} & \\multicolumn{{2}}{{c}}{{$\\Gamma$ ({unit})}} \\\\\n",
+         "$J^\\pi$ & This work & Published & This work & Published \\\\\n\\hline\\hline\n"]
+    for q in published.beside(rows, [v for v in run.levels() or [] if level_indices is None or v["index"] in level_indices], run.fixed_levels()):
+        a, p = q["run"], q["pub"]
+        known = a or (p if p["J"] is not None else None)
+        J = physics.jpi_tex(known["J"], known["pi"]) if known else "?"
+        width = "--" if not p or p["G"] is None else ({None: "", "<": "$<$", ">": "$>$"}.get(p["limit"], "$\\approx$") + published.in_unit(p, unit))
+        L.append(f"{J if a or not known or p['sure'] else '(' + J + ')'} & {format(a['E'], '.3f') if a else '--'} & {p['E_text'] if p else '--'} & "
+                 f"{fmt_num(a['G'] * f, digits) if a and a['G'] else '--'} & {width} \\\\\n")
+    note = f". Published values: {tex_escape(source)}" if source else ""
+    L.append(f"\\hline\n\\end{{tabular}}\n\\caption{{{caption}{note}}}\n\\label{{{label}}}\n\\end{{table}}\n")
     return _wrap(["".join(L)])
 
 
@@ -398,6 +418,8 @@ def _stands_out(doc, log):
         wide.setdefault(turned, []).append(float(v))
     cm = lambda v: f"{max(v) / 28.4528:.1f} cm"
     out = []
+    if "Source &" in doc and max(wide.get(False, [0])) > OUT:          # the table of data sets
+        out.append(f"A table is {cm(wide.pop(False))} wider than the page. Shorten the names of the data sets in its text.")
     if max(wide.get(False, [0])) > OUT:
         out.append(f"A table is {cm(wide[False])} wider than the page. Set a smaller number under Levels per table.")
     if max(wide.get(True, [0])) > OUT:
@@ -411,6 +433,8 @@ def _stands_out(doc, log):
 def compile_pdf(tex_body, timeout=60, notes=None):
     """Compile in a minimal document. Returns (pdf_bytes or None, log_tail). notes: a list that gets what the user should know about
     the pages, such as a table that stands out of them."""
+    if not any(ln.strip() and not ln.lstrip().startswith("%") for ln in tex_body.split("\n")):
+        return None, "There is nothing to draw: the table has no rows. " + " ".join(ln.strip("% ") for ln in tex_body.split("\n")).strip()
     exe = shutil.which("pdflatex")
     if not exe:
         return None, "pdflatex not found"

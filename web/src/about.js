@@ -17,7 +17,7 @@ export const LINKS = {
 export const WINDOWS = [
   { tab: "runs", does: "Add your AZURE2 runs: an output folder and the deck that made it." },
   { tab: "figure", does: "Draw data, fits and extrapolations in any grid of panels, or turn them in 3D." },
-  { tab: "results", does: "See χ² and the widths, with every value above the Wigner limit marked." },
+  { tab: "results", does: "See χ², norms and widths, beside published levels if you like, and save the fit as a one-page report." },
   { tab: "spectrum", does: "Draw the level scheme of the compound nucleus with its outgoing channels." },
   { tab: "mcmc", does: "See whether a chain has converged and what it says about the widths." },
   { tab: "latex", does: "Get tables of widths and data sets, ready to paste into your paper." },

@@ -64,6 +64,19 @@ export function usePoll(fn, ms, active = true, deps = []) {
   }, [ms, active, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
+// What is being worked on belongs to one tab of the browser: two tabs would write over each other's figure. A tab keeps its own
+// (sessionStorage, which a reload does not empty); a new tab starts with what was changed last in any of them (localStorage).
+export const tabStorage = {
+  get(key) {
+    try { const s = sessionStorage.getItem(key) ?? localStorage.getItem(key); return s === null ? null : JSON.parse(s); } catch { return null; }
+  },
+  set(key, value) {
+    const s = JSON.stringify(value);
+    for (const store of [sessionStorage, localStorage]) try { store.setItem(key, s); } catch { /* full */ }
+  },
+  remove(key) { for (const store of [sessionStorage, localStorage]) try { store.removeItem(key); } catch { /* not allowed */ } },
+};
+
 export function useLocalStorage(key, initial) {
   const [v, setV] = useState(() => {
     try {
@@ -72,5 +85,11 @@ export function useLocalStorage(key, initial) {
     } catch { return initial; }
   });
   useEffect(() => { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* full */ } }, [key, v]);
+  return [v, setV];
+}
+
+export function useTabStorage(key, initial) {
+  const [v, setV] = useState(() => tabStorage.get(key) ?? initial);
+  useEffect(() => { tabStorage.set(key, v); }, [key, v]);
   return [v, setV];
 }

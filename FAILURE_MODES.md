@@ -3,6 +3,31 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **A second review of the whole app found 15 faults that no test had seen** (2026-12-28). Each has a test in `tests/test_second_review.py`
+  that fails for the old version, except where it says otherwise.
+  - *Another level under the chosen name.* Level schemes and resonance lines kept their levels by number. A deck that gained or lost a level moved
+    them to its neighbour. Now each choice also keeps J^π and energy, and a level that is gone is said.
+  - *A saved figure was overwritten.* **New** kept the name of the old figure, and **Save** wrote over it without a question. Two tabs of the
+    browser shared one figure, and the last one won. Now a new figure has a free name, Save asks, and each tab has its own (seen in both browsers).
+  - *A data set with the points of another one.* A segment that selects no point writes nothing, and the next blocks slid up by one. Now the limits
+    of the segment are held against the data file.
+  - *Points missing from a fit, and nobody knew.* In a ¹⁶O deck 322 of 1485 points of one file lie up to 0.0003° outside limits that were rounded
+    to three decimals. AZURE2 leaves them out in silence. Results and the report now say it.
+  - *Files of two runs taken for one.* AZURE2 stopped in the middle leaves new files beside old ones. More than an hour apart is now said.
+  - *A cut file read as whole:* `parameters.out` and `chiSquared.out` while AZURE2 writes them.
+  - *E_x with the threshold of another channel,* when two entrance channels were in one panel.
+  - *A label that says the wrong quantity:* a typed "σ (mb)" stayed when the panel changed to the S-factor.
+  - *The run list lost.* A damaged `runs.json` was read as empty, and the next change wrote that. It is now kept beside the new one, and said.
+  - *Results that stayed old.* Levels and Compare were read once, and a new fit did not change them (looked at in the browser, no test).
+  - *An angle that nobody measured.* A file with one c.m. angle needs wide lab limits, and the data set was named after their middle.
+  - Smaller ones: total capture was called R-1, an empty or a wide table of data sets gave the log of LaTeX or useless advice, a list did not show
+    that it goes on, and long numbers beside a colour bar pushed its title out.
+- **A calculated curve can have the energy resolution of another data set** (2026-12-28, found while checking the distributions; not a fault of the app).
+  - Symptom: in ¹⁶O the curve at 180° does not follow from those at 173 and 177° near narrow resonances (19% at E_lab = 4.23 MeV). Elsewhere it does,
+    to 0.02% in the middle case.
+  - Cause: `<targetInt>` in the deck names segments by number. Without data AZURE2 gives the resolution of data segment 33 to test segment 33.
+  - Fix: none in the app, which draws what AZURE2 wrote. In the deck, keep in mind that both kinds of segment share the numbers.
+
 - **Parts of the 3D surface were cut away, and peaks in it were cut down** (2026-12-28, seen by the user).
   - Symptom: a white strip across the p₀ surface of p + ¹¹B at 20.0 to 20.1 MeV and a hole at 18.5 MeV; in ¹⁶O holes at the edges, peaks a third too
     low, and between two far angles values several times too high. The curves drawn on the surface were right. No warning.

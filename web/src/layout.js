@@ -20,9 +20,18 @@ export function completeLayout(meta, L) {
   };
 }
 
+// Where a figure comes from: a new one, or one that was opened. Undo goes back past "New" and "Open", and the figure that comes back is
+// not the one the name on screen was last saved for.
+export const startOf = (layout, what) => ({ ...layout, start: `${what} ${Date.now()}` });
+// A name that no saved figure has: figure, figure-2, ...
+export const freeName = (taken, base = "figure") => {
+  for (let n = 1; ; n++) { const name = n === 1 ? base : `${base}-${n}`; if (!taken.includes(name)) return name; }
+};
+
 export function newLayout(meta) {
   return {
     version: 1,
+    start: "new",
     runs: {},
     figure: clone(meta.defaults.figure),
     panels: [newPanel(meta, 0, 0)],
@@ -39,7 +48,7 @@ export function newSeries(meta, fields) {
 
 // The angle column of a table of data sets (AZURE2 isDiff: 1 lab angle; 4, 7, 8 c.m. angle; 2 phase shift; others integrated).
 // An angular distribution (dist) shows the angles that were measured.
-export const angleText = (s) => (s.dist && s.theta_range ? `${s.theta_range.map((v) => Math.round(v)).join(" to ")}° c.m.` : s.isdiff === 1 ? `${s.angle}°` : [4, 7, 8].includes(s.isdiff) ? `${s.angle}° c.m.` : s.isdiff === 2 ? "phase" : "int.");
+export const angleText = (s) => (s.dist && s.theta_range ? `${s.theta_range.map((v) => Math.round(v)).join(" to ")}° c.m.` : s.isdiff === 1 ? s.angle_text || `${s.angle}°` : [4, 7, 8].includes(s.isdiff) ? `${s.angle}° c.m.` : s.isdiff === 2 ? "phase" : "int.");
 
 // The angle of a test segment (.extrap), or null. They number isDiff differently: 1, 5, 7, 8 have an angle.
 export const testAngle = (t) => ([1, 5, 7, 8].includes(t?.isdiff) ? t.angle : null);
@@ -108,7 +117,7 @@ export function outputStamp(layout, runs) {
 export const askDelay = (changed, sinceLast) => (changed ? 350 : Math.max(350, 10000 - sinceLast));
 
 // Make sure every run referenced by a series is embedded in layout.runs.
-export function embedRuns(layout, registry) {
+export function embedRuns({ start, ...layout }, registry) {
   const runs = { ...layout.runs };
   const byId = Object.fromEntries(registry.map((r) => [r.id, r]));
   const want = new Set();
@@ -143,7 +152,7 @@ export const extrapShown = (layout, p) => {
   return m === "all" || (m === "panel" && !!p.extrap?.show);
 };
 export const anyExtrap = (layout) => layout.panels.some((p) => inGrid(layout, p)
-  && (extrapShown(layout, p) || (extrapMode(layout) !== "none" && p.series.some((s) => s.kind === "extrap"))));
+  && (extrapShown(layout, p) || (extrapMode(layout) !== "none" && p.series.some((s) => s.kind === "extrap" || s.kind === "calc"))));
 
 // One panel's tick. Under "all" or "none" the figure decides, so write down what every panel shows, then change this one.
 export function setPanelExtrap(meta, layout, i, show) {
@@ -152,7 +161,7 @@ export function setPanelExtrap(meta, layout, i, show) {
   }));
   return { ...layout, figure: { ...layout.figure, extrap: "panel" }, panels };
 }
-// The same energy range of the .extrap curves in every panel; the rest of each panel's choice stays.
+// The same energy and angle range of the .extrap curves in every panel; the rest of each panel's choice stays.
 export const setExtrapRange = (meta, layout, range) => ({
   ...layout, panels: layout.panels.map((p) => ({ ...p, extrap: { ...clone(meta.defaults.panel.extrap), ...(p.extrap || {}), ...range } })),
 });
@@ -217,16 +226,44 @@ export const nameBesideEnergy = (label, tag) => {
   const e = tag.replace(" MeV", ""), end = [`, $E_\\mathrm{lab} = ${e}$ MeV`, ` $E_\\mathrm{lab} = ${e}$ MeV`, ` ${e} MeV`].find((x) => label.endsWith(x));
   return end ? label.slice(0, -end.length) || label : label;
 };
+// ---- the distribution of a channel at one energy: calc is the curve, near the points measured close to it (azplot/angular.py)
+export const isAngular = (s) => s.kind === "calc" || s.kind === "near";
+export const isPoints = (s) => s.kind === "data" || s.kind === "near";
+const E_SYMBOL = { Elab: "E_\\mathrm{lab}", Ecm: "E_\\mathrm{c.m.}", Ex: "E_x" };
+export const angularName = (s) => `$${E_SYMBOL[s.eframe]} = ${s.energy}${s.kind === "near" ? ` \\pm ${s.window}` : ""}$ MeV`;
+// A change of such a series; a legend label that the app gave follows it
+export const setAngular = (s, change) => {
+  const next = { ...s, ...change };
+  return s.label === angularName(s) ? { ...next, label: angularName(next) } : next;
+};
+// The curve, and with a window the points too, in the first colour that is free in the panel (black is kept for fits)
+export function angularSeries(meta, series, run, ch, { energy, eframe, window }) {
+  const pal = meta.palette.filter((c) => c.toLowerCase() !== "#000000"), used = new Set(series.map((s) => (s.color || "").toLowerCase()));
+  const own = { run, entrance: ch.entrance, exit: ch.exit, energy, eframe, color: pal.find((c) => !used.has(c.toLowerCase())) || pal[series.length % pal.length] };
+  return (window > 0 ? ["near", "calc"] : ["calc"]).map((kind) => {
+    const s = newSeries(meta, { ...own, kind, ...(window > 0 ? { window } : {}) });
+    return { ...s, label: angularName(s) };
+  });
+}
+// Whether the angle range of a panel's extrapolated curves has this calculated curve; one without an angle always is
+export function insideAngles(t, X) {
+  if (!t.theta) return true;
+  const [lo, hi] = [X?.amin ?? -Infinity, X?.amax ?? Infinity].sort((a, b) => a - b);
+  return t.theta[1] >= lo - 0.05 && t.theta[0] <= hi + 0.05;
+}
 // The data set or the test segment of the deck that a series shows; segs: what the server said about the runs
 export const isTest = (s) => s.kind === "extrap" || (s.kind === "band" && s.test != null);
-export const setOf = (s, segs) => (isTest(s) ? segs?.[s.run]?.extrap?.find((t) => t.index === s.test) : segs?.[s.run]?.segments?.find((g) => g.order === s.segment));
+export const setOf = (s, segs) => (isTest(s) ? segs?.[s.run]?.extrap?.find((t) => t.index === s.test)
+  : segs?.[s.run]?.segments?.find((g) => (s.segment_key ? sameKey(g.segment_key, s.segment_key) : g.order === s.segment)));
 // For the cell of a panel in the grid: its energy, or how many it has
 export const cellEnergy = (series, segs) => {
   const all = [...new Set(series.map((s) => energyTag(setOf(s, segs))).filter(Boolean))];
   return all.length > 1 ? `${all.length} energies` : all[0] || "";
 };
 // What the corner of a panel says about its data set: the energy of a distribution, or the angle; "" for an integrated one
-export const cornerText = (s) => (distEnergy(s) != null ? energyText(s) : diffAngle(s) != null ? `$${s.angle}^\\circ$` : "");
+// $150^\\circ$; of a set measured at one c.m. angle that one, $67.5^\\circ_\\mathrm{c.m.}$
+const cornerAngle = (s) => (/c\.m\.$/.test(s.angle_text || "") ? `$${parseFloat(s.angle_text)}^\\circ_\\mathrm{c.m.}$` : `$${s.angle}^\\circ$`);
+export const cornerText = (s) => (distEnergy(s) != null ? energyText(s) : diffAngle(s) != null ? cornerAngle(s) : "");
 export const axisFor = (sets) => (sets.length && sets.every((s) => s.dist) ? "angle" : null);
 // The panel with the bottom axis that suits these sets, which are all it shows. What belonged to the other axis goes; energy: the one to go back to
 export const axisOfSets = (p, sets, energy) => {

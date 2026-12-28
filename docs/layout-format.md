@@ -45,13 +45,15 @@ share does not contain your user name. A file you download from the page has the
              "facecolor": "#ffffff", "alpha": 0.8, "edgecolor": "#000000", "lw": 0.0},  // alpha: fill only
     "legend": {"show": true, "loc": "best", "ncol": 1},
     "resonances": {"show": false, "run": null, "levels": "in_range",   // or a list of level indices
+                   "level_keys": null,                                 // {"3": {"J", "pi", "E"}}: what each index was when it was chosen
                    "color": "#666666", "ls": "--", "lw": 1.0, "alpha": 0.8,
                    "label": "jpi|jpi+E|none", "label_pos": "top|bottom", "rotation": 90, "fontsize": 12,
                    "width_shade": false, "shade_alpha": 0.15},
     "residual": {"show": false, "kind": "pull|ratio", "height_ratio": 0.3, "ylim": null, "ylabel": "auto"},
     "extrap": {"show": false, "fit": true,                    // .extrap curves; fit false: they replace the fit curve
                "label": "extrapolation", "color": null, "ls": "--", "lw": 2.0,    // null: the colour of the fit
-               "emin": null, "emax": null, "eframe": "Ex|Ecm|Elab"},   // energies used (null: open), and what they are
+               "emin": null, "emax": null, "eframe": "Ex|Ecm|Elab",    // energies used (null: open), and what they are
+               "amin": null, "amax": null},                            // the same for the angles, in degrees θ_c.m.
     "view": "2d|surface|stacked|heatmap|slider",              // all but 2d: Plotly view only
     "channel": {"run": null, "entrance": null, "exit": null,  // null: first series' run, the pair with most angles
                 "angles": "all",                              // or [min, max] in degrees θ_c.m.
@@ -68,11 +70,13 @@ share does not contain your user name. A file you download from the page has the
                          "mode": "turn|swing", "swing": 30},  // swing: degrees to each side
                 "hidden": []},                                // data sets switched off, as segment_key entries
     "series": [{
-      "run": "<id>", "kind": "data|fit|extrap|band",
+      "run": "<id>", "kind": "data|fit|extrap|band|calc|near",   // calc, near: see below
       "segment": 12,                     // 1-based order among active data segments
       "segment_key": {"file": "b1pa0S2.dat", "exit": 2, "angle": 150.0, "entrance": 1, "occurrence": 0,
                       "emin": 0.1, "emax": 5.0},              // MeV, lab, as in the deck; "twins": true if the deck has it twice
       "test": null,                      // test-segment index for extrap (and .extrap.band)
+      "entrance": null, "exit": null, "energy": null, "eframe": "Elab|Ecm|Ex",   // calc: the angular distribution of a channel at one
+      "window": 0.02,                    // energy (MeV), from the extrapolated curves; near: the points measured within window (MeV) of it
       "label": "Mashkarov (1975)", "in_legend": true,
       "color": null, "marker": "o", "ms": 5, "mec": "black", "mew": 0.8, "mfc": null, "alpha": 1.0,
       "errorbars": true, "capsize": 3, "elinewidth": 1.0, "ecolor": null,

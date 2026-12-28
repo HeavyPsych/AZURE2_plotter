@@ -1,8 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getJSON, postBlob, postJSON, sendJSON, downloadBlob, downloadText } from "./api.js";
-import { useHistory, useLocalStorage } from "./hooks.js";
+import { tabStorage, useHistory, useLocalStorage, useTabStorage } from "./hooks.js";
 import {
-  MANY_SETS, addRunFits, angleColors, anyExtrap, applyGrid, aroundCell, axisOfSets, cellEnergy, clone, completeLayout, copyToAll, cornerText, dataSets, diffAngle, drawable, embedRuns, energyTag, energyText, extrapMode, extrapShown, filledPanels, inGrid,
+  MANY_SETS, freeName, startOf, addRunFits, angleColors, anyExtrap, applyGrid, aroundCell, axisOfSets, cellEnergy, clone, completeLayout, copyToAll, cornerText, dataSets, diffAngle, drawable, embedRuns, energyTag, energyText, extrapMode, extrapShown, filledPanels, inGrid,
   legendsTooWide, nameBesideEnergy,
   newLayout, newPanel, newSeries, oneLegend, outputStamp, panelIndexAt, removeRunFits, runFits, setExtrapRange, setOf, setPanelExtrap, styleRunFits, suggestGrids, updatePanel,
 } from "./layout.js";
@@ -128,12 +128,12 @@ function AxesRows({ F, PL, set, reset, views }) {
 
 export default function FigureTab({ meta, runs, active = true }) {
   const saved = useMemo(() => {
-    try { return completeLayout(meta, JSON.parse(localStorage.getItem("azplot.layout"))); } catch { return null; }
+    try { return completeLayout(meta, tabStorage.get("azplot.layout")); } catch { return null; }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const hist = useHistory(saved || newLayout(meta));
   const lay = hist.value;
   const setLay = hist.set;
-  const [sel, setSel] = useLocalStorage("azplot.sel", 0);
+  const [sel, setSel] = useTabStorage("azplot.sel", 0);
   const [segs, setSegs] = useState({});
   const [adding, setAdding] = useState(false);
   const [err, setErr] = useState(null);
@@ -141,7 +141,8 @@ export default function FigureTab({ meta, runs, active = true }) {
   const [view3d] = useState(createView3d);      // the 3D views on screen: the preview tells, the Export box reads and turns
   const [pdpi, setPdpi] = useLocalStorage("azplot.previewDpi", 80);
   const [fitView, setFitView] = useLocalStorage("azplot.fit", true);
-  const [layName, setLayName] = useLocalStorage("azplot.layName", "figure");
+  const [layName, setLayName] = useTabStorage("azplot.layName", "figure");
+  const [savedAs, setSavedAs] = useTabStorage("azplot.savedAs", null);      // {name, start}: the file that Save may replace without asking
   const [layouts, setLayouts] = useState([]);
   const [exp, setExp] = useLocalStorage("azplot.export", { formats: ["pdf"], dpi: 300, both: false, legend: false, folder: "" });
   const [busy, setBusy] = useState(null);
@@ -150,7 +151,7 @@ export default function FigureTab({ meta, runs, active = true }) {
   const [renderer, setRenderer] = useLocalStorage("azplot.renderer", "matplotlib");
   const pending = useRef(new Set());
 
-  useEffect(() => { localStorage.setItem("azplot.layout", JSON.stringify(lay)); }, [lay]);
+  useEffect(() => { tabStorage.set("azplot.layout", lay); }, [lay]);
   const refreshLayouts = useCallback(() => getJSON("/api/layouts").then(setLayouts).catch(() => {}), []);
   useEffect(() => { refreshLayouts(); }, [refreshLayouts]);
   // ?layout=<name> in the address opens that saved layout (bookmarkable figures)
@@ -386,15 +387,25 @@ export default function FigureTab({ meta, runs, active = true }) {
     setMsg(["Wrote:", ...r.written, warned(w, r.warnings)].filter(Boolean).join("\n"));
   });
   const saveLayout = () => run("saveLayout", async () => {
-    const r = await (await sendJSON(`/api/layouts/${encodeURIComponent(layName)}`, embedRuns(lay, runs), "PUT")).json();
+    const own = savedAs?.name === layName && savedAs.start === lay.start;
+    const put = async (replace) => (await sendJSON(`/api/layouts?name=${encodeURIComponent(layName)}&replace=${replace}`, embedRuns(lay, runs), "PUT")).json();
+    let r;
+    try { r = await put(own ? 1 : 0); } catch (e) {
+      if (e.status !== 409) throw e;
+      if (!confirm(`${e.message}\n\nReplace it with the figure on screen? The saved one cannot be brought back. Cancel keeps it: then type another name.`)) return;
+      r = await put(1);
+    }
     setLayName(r.name);
+    setSavedAs({ name: r.name, start: lay.start });
     refreshLayouts();
     setMsg(`Saved layout “${r.name}” in azure2_plotter/layouts/.`);
   });
   const loadLayout = (name) => run("load", async () => {
     const L = await getJSON(`/api/layouts/${encodeURIComponent(name)}`);
-    hist.set(remapRuns(L, runs), { coalesce: false });
+    const opened = startOf(remapRuns(L, runs), "open");
+    hist.set(opened, { coalesce: false });
     setLayName(name);
+    setSavedAs({ name, start: opened.start });
     setSel(0);
     // opened from the address: take it out, or a reload would put the saved figure over the edits made since
     const at = new URL(window.location.href);
@@ -402,7 +413,7 @@ export default function FigureTab({ meta, runs, active = true }) {
   });
   const upload = (file) => run("upload", async () => {
     const L = await postJSON("/api/normalize", JSON.parse(await file.text()));
-    hist.set(remapRuns(L, runs), { coalesce: false });
+    hist.set(startOf(remapRuns(L, runs), "upload"), { coalesce: false });
     setLayName(file.name.replace(/(\.layout)?\.json$/, ""));
     setSel(0);
   });
@@ -449,7 +460,7 @@ export default function FigureTab({ meta, runs, active = true }) {
             <label className="btn">Upload<input type="file" accept=".json" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) upload(f); }} /></label>
           </div>
           <div className="btns">
-            <Btn kind="danger" onClick={() => { if (confirm("Start a new empty figure? (Undo can bring this one back.)")) { setLay(newLayout(meta), { coalesce: false }); setSel(0); } }}>New</Btn>
+            <Btn kind="danger" onClick={() => { if (confirm("Start a new empty figure? (Undo can bring this one back.)")) { setLay(startOf(newLayout(meta), "new"), { coalesce: false }); setLayName(freeName(layouts.map((l) => l.name))); setSel(0); } }}>New</Btn>
             {layouts.some((l) => l.name === layName) && (
               <Btn kind="danger" onClick={() => run("del", async () => {
                 if (!confirm(`Delete saved layout “${layName}”?`)) return;

@@ -72,6 +72,8 @@ class Run:
         """short: a0 for the ground state and a(3.03) for the state at 3.03 MeV. The place of a state among those of the deck says
         nothing: a deck that leaves one out would give the next one its name."""
         p = self.deck.pairs.get(key)
+        if key == -1:
+            return dict(key=key, short="g(all)", old_short="R-1", light="g", tex=r"$\gamma$ (total capture)", e2=0.0)
         if p is None:
             return dict(key=key, short=f"R{key}", old_short=f"R{key}", light=f"R{key}", tex=f"$R_{{{key}}}$", e2=0.0)
         same = [q.e2 for q in self.deck.pairs.values() if (q.m1, q.m2, q.z1, q.z2, q.ptype) == (p.m1, p.m2, p.z1, p.z2, p.ptype)]
@@ -148,12 +150,15 @@ class Run:
             return hit[1]
         test = ext.startswith("extrap")
         if test:
-            segs = [t for t in deck.active_test_segments() if t.isdiff != 3 and (t.entrance, t.exit) == key]
+            segs = [t for t in deck.active_test_segments() if t.isdiff != 3 and outputs.test_output_key(t) == key]
         else:
             segs = [s for s in deck.active_data_segments() if outputs.segment_output_key(s) == key]
         found = outputs.read_blocks(fname)
+        problem, name, cut, every, none = None, os.path.basename(fname), None, segs, []
+        if len(found) < len(segs) and not test:       # AZURE2 writes no block for a segment without a point
+            why = {s.index: blocks.nothing_selected(s) for s in segs}
+            segs, none = [s for s in segs if not why[s.index]], [w for w in why.values() if w]
         at, state = blocks.match(deck, segs, found, test)
-        problem, name, cut = None, os.path.basename(fname), None
         if outputs.unfinished(fname):
             cut = f"{name} ends in the middle: AZURE2 is still writing it, or was stopped. The last data set in it can lack points"
             if len(found) <= len(segs) and all(blocks.fits(deck, s, b, test) for s, b in zip(segs, found)):
@@ -171,13 +176,15 @@ class Run:
                        if len(found) != len(segs) else f"{name} was written with other {what}segments switched on")
             problem += " (deck changed since the run?). The blocks were matched by angle and energy"
             problem += f"; not found for certain, so not shown: {_some(lost)}" if lost else ""
-        problem = "; ".join(p for p in (cut, problem) if p) or None
-        value = ({s.index: None if j is None else found[j] for s, j in zip(segs, at)}, problem)
+        if none:
+            none = f"AZURE2 left out {'a data set' if len(none) == 1 else f'{len(none)} data sets'}. {_some(none, 3)}"
+        problem = "; ".join(p for p in (cut, none, problem) if p) or None
+        value = ({s.index: None for s in every} | {s.index: None if j is None else found[j] for s, j in zip(segs, at)}, problem)
         self._maps[fname] = (stamp, value)
         return value
 
     def _segment_name(self, s, test):
-        where = f" {s.amin:g}°" if test and s.isdiff in (1, 5, 7, 8) else f" {s.angles}" if s.isdiff in (1, 4, 7, 8) else ""
+        where = f" {s.amin:g}°" if test and s.isdiff in (1, 5, 7, 8) else f" {s.angles}" if not test and s.isdiff in (1, 4, 7, 8) else ""
         return f"{self.pair_info(s.exit)['short']} test segment {s.index}{where}" if test \
             else f"{os.path.basename(s.raw_path)}{where}"
 
@@ -200,7 +207,7 @@ class Run:
         for s in deck.active_data_segments():
             keys.add((*outputs.segment_output_key(s), "out"))
         for t in deck.active_test_segments():
-            keys.add((t.entrance, t.exit, "extrap"))
+            keys.add((*outputs.test_output_key(t), "extrap"))
         files += [outputs.output_file(self.output_dir, *k) for k in sorted(keys)]
         out = [self._deck_stamp, repr(self.pair_label_overrides)]
         for f in files:
@@ -226,12 +233,17 @@ class Run:
             base = os.path.basename(s.raw_path)
             meta = src.get(base, {})
             name, source, dist = self.channel_name(s.entrance, s.exit), meta.get("source", "").strip().rstrip(","), is_distribution(block)
+            name += {5: " E1", 6: " E2"}.get(s.isdiff, "")          # only this part of a capture cross section
+            at = _angle_text(s, block)
             rest = f" {source.split(',')[0] if source else base}"
             old = f"{self.pair_info(s.exit)['old_short']}{rest}" + (f" {s.angle:g}°" if s.isdiff == 1 else "")
+            if at != f"{s.angle:g}°":                               # until 2026-12-28 these were called by the middle of the limits
+                old = name + rest + f" {s.angle:g}°"
             # old_label: the text that the app gave until 2026-12-27; saved figures have it
-            seg = dict(index=s.index, order=gidx, entrance=s.entrance, exit=s.exit, channel=name, place=places.index((name, s.entrance, s.exit)),
-                       channel_tex=self.channel_tex(s.entrance, s.exit), isdiff=s.isdiff, ratio=s.ratio, angle=s.angle, file=base, path=s.path,
-                       source=source, who=source_name(source, base), label=name + rest + (f" {s.angle:g}°" if s.isdiff == 1 else ""), old_label=old, stem=name + rest,
+            seg = dict(index=s.index, order=gidx, entrance=s.entrance, exit=s.exit, channel=name, place=places.index((self.channel_name(s.entrance, s.exit), s.entrance, s.exit)),
+                       channel_tex=self.channel_tex(s.entrance, s.exit), isdiff=s.isdiff, ratio=s.ratio, angle=s.angle, angle_text=at, file=base, path=s.path,
+                       norm=s.norm, norm_free=bool(s.vary_norm), norm_error=s.norm_error,
+                       source=source, who=source_name(source, base), label=name + rest + (f" {at}" if s.isdiff == 1 else ""), old_label=old, stem=name + rest,
                        dist=dist, theta_range=[float(block[:, 2].min()), float(block[:, 2].max())] if dist else None, elab=None,
                        emin_lab=s.emin, emax_lab=s.emax,
                        n=None if block is None else int(block.shape[0]),
@@ -245,11 +257,51 @@ class Run:
                     seg.update(elab=float(elab.mean()), label=f"{seg['stem']} {elab.mean():.2f} MeV")
             out.append(seg)
         _legend_names(out)
-        for key in sorted({(t.entrance, t.exit) for t in self.deck.active_test_segments() if t.isdiff != 3}):
+        for key in sorted({outputs.test_output_key(t) for t in self.deck.active_test_segments() if t.isdiff != 3}):
             said = self.problem(key, "extrap")
             if said:
                 problems.append(said)
+        said = self._mixed_files({outputs.segment_output_key(s) for s in active})
+        if said:
+            problems.append(said)
         return out, problems
+
+    def _mixed_files(self, keys):
+        """AZURE2 writes all its .out files at the end of one run. One that is much older is left from another run: it is still read."""
+        files = [f for f in (outputs.output_file(self.output_dir, *k) for k in sorted(keys)) if os.path.exists(f)]
+        times = {f: os.path.getmtime(f) for f in files}
+        newest = max(times.values(), default=0)
+        old = [f for f in files if newest - times[f] > OTHER_RUN_S]
+        day = lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
+        return (f"{_some([f'{os.path.basename(f)} ({day(times[f])})' for f in old])}: older than the other output files ({day(newest)}), "
+                "so probably from another run. χ² and the figures count it all the same") if old else None
+
+    def with_chi_file(self, segs):
+        """The segments with what chiSquared.out says of each: chi2_file, and the norm of the fit with its part of χ² (norm_fit, norm_chi2).
+        Its rows carry the number of the segment in the deck. None from a file that is older than the output, or not of this deck."""
+        chi = self.chi_file()
+        rows = {c["key"]: c for c in chi["rows"]} if chi and not chi["stale"] else {}
+        shown = {s["index"] for s in segs if s.get("n") is not None}
+        if not set(rows) <= {s["index"] for s in segs} or any(rows[k]["n"] not in (None, s["n"]) for s in segs for k in (s["index"],) if k in rows and k in shown):
+            rows = {}
+        out = []
+        for s in segs:
+            c = rows.get(s["index"]) or {}
+            chi2 = c.get("chi2") if c.get("chi2") is not None else (c["chi2_per_n"] * s["n"] if c and s.get("n") else None)
+            # norm_now: the norm on the data that were written. norm_pull: how far a free one moved from the deck, in its error (percent there)
+            now = c["norm"] if c.get("norm") is not None else None if s["norm_free"] else s["norm"]
+            pull = (now / s["norm"] - 1) / (s["norm_error"] / 100) if s["norm_free"] and now is not None and s["norm"] and s["norm_error"] else None
+            out.append(dict(s, chi2_file=chi2, norm_fit=c.get("norm"), norm_chi2=c.get("norm_chi2"), norm_now=now, norm_pull=pull))
+        return out
+
+    def fixed_levels(self):
+        """Indices of the levels whose energy the deck holds fixed: a fit leaves it where it was typed"""
+        held = {(c.J, c.pi, c.E) for c in self.deck.channels if c.active and c.level_fix}
+        return {v["index"] for v in self.levels() or [] if any((J, pi) == (v["J"], v["pi"]) and abs(E - v["E"]) < 0.002 for J, pi, E in held)}
+
+    def left_out(self):
+        """Points that miss the limits of their segment by a rounding (blocks.left_out)"""
+        return blocks.left_out(self.deck)
 
     def block(self, order, kind="out"):
         """Numeric block for the segment with global active order `order` (1-based)."""
@@ -261,18 +313,19 @@ class Run:
         """Active test segments mapped to .extrap blocks (angular-distribution ones excluded)."""
         res = []
         for t in self.deck.active_test_segments():
-            found = self._blocks_of((t.entrance, t.exit), "extrap") if t.isdiff != 3 else None
+            found = self._blocks_of(outputs.test_output_key(t), "extrap") if t.isdiff != 3 else None
             b = found[0][t.index] if found else None
             if b is None:
                 continue
-            fname = outputs.output_file(self.output_dir, t.entrance, t.exit, "extrap")
-            name = self.channel_name(t.entrance, t.exit)
+            fname = outputs.output_file(self.output_dir, *outputs.test_output_key(t), "extrap")
+            exit_ = outputs.test_output_key(t)[1]
+            name = self.channel_name(t.entrance, exit_)
             ang = ""
             if t.isdiff in (1, 5, 7, 8):             # differential; 1 is at lab angles, the others at c.m. angles
                 span = f"{t.amin:g}" + (f"-{t.amax:g}" if t.amax > t.amin else "")
                 ang = f" {span}°" + ("" if t.isdiff == 1 else " c.m.")
             dist = is_distribution(b)
-            res.append(dict(index=t.index, entrance=t.entrance, exit=t.exit, channel=name, dist=dist, elab=t.emin if dist else None,
+            res.append(dict(index=t.index, entrance=t.entrance, exit=exit_, channel=name, dist=dist, theta=_theta_of(b) if ang else None, elab=t.emin if dist else None,
                             isdiff=t.isdiff, ratio=t.ratio, angle=t.amin, astep=t.astep, n=int(b.shape[0]),
                             label=f"{name} extrap{ang} ({f'{t.emin:g}' if dist else f'{t.emin:g}-{t.emax:g}'} MeV lab)",
                             mtime=os.path.getmtime(fname),
@@ -283,7 +336,7 @@ class Run:
         t = next((x for x in self.deck.active_test_segments() if x.index == test_index and x.isdiff != 3), None)
         if t is None:
             return None, None
-        found = self._blocks_of((t.entrance, t.exit), "extrap.band" if kind == "band" else "extrap")
+        found = self._blocks_of(outputs.test_output_key(t), "extrap.band" if kind == "band" else "extrap")
         return (found[0][t.index] if found else None), t
 
     def band_block(self, order):
@@ -312,10 +365,12 @@ class Run:
         return [lev for lev in outputs.read_parameters(f) if not math.isfinite(lev["E"])] if os.path.exists(f) else []
 
     def level_notes(self):
-        """What parameters.out has that is not a number."""
+        """What is wrong with parameters.out: it is cut off, or has something that is not a number."""
         name = lambda lev: "level" if not lev["pi"] else f"{lev['J']:g}{'+' if lev['pi'] > 0 else '-'}"
         out = []
         lost = self.unreadable_levels()
+        if os.path.exists(self.path("parameters.out")) and outputs.cut_parameters(self.path("parameters.out")):
+            out.append("parameters.out ends in the middle: AZURE2 is still writing it, or was stopped. Its last levels are missing")
         if lost:
             out.append(f"parameters.out has no usable energy for {_some([f'{name(v)} (number {v['index'] + 1})' for v in lost])}, "
                        "so not shown")
@@ -405,6 +460,7 @@ class Run:
                     problems=problems + self.level_notes())
 
 
+OTHER_RUN_S = 3600           # s: output files further apart than this are not from one run of AZURE2
 GROUND = 0.001               # MeV: a state below this is the ground state
 SAME_LEVEL = 0.5             # MeV: two levels of the same J^pi further apart than this are different levels
 
@@ -420,6 +476,37 @@ def pair_levels(la, lb, most=SAME_LEVEL):
             a[i], b[j] = j, i
     out = [(x, lb[a[i]] if i in a else None) for i, x in enumerate(la)] + [(None, y) for j, y in enumerate(lb) if j not in b]
     return sorted(out, key=lambda p: (p[0] or p[1])["E"])
+
+
+def level_key(lev):
+    """What tells a level from the others of a run when their numbers have changed"""
+    return dict(J=lev["J"], pi=lev["pi"], E=lev["E"])
+
+
+def level_name(key):
+    J = f"{key['J']:g}" if float(key["J"]).is_integer() else f"{2 * key['J']:.0f}/2"
+    return f"{J}{'+' if key['pi'] > 0 else '-'} at {key['E']:.3f} MeV"
+
+
+def find_levels(keys, levels):
+    """keys: {number: level_key()} of levels that were chosen before. {old number: number now, or None if there is no such level any more}.
+    The closest energies first, so that two levels of one J^pi do not take each other's place."""
+    was = [dict(k, index=int(i)) for i, k in keys.items()]
+    return {a["index"]: b and b["index"] for a, b in pair_levels(was, levels) if a}
+
+
+def _theta_of(b):
+    """[lowest, highest] c.m. angle of a calculated curve; at one angle (a lab angle moves a little with the energy) twice its median"""
+    over = len(np.unique(b[:, 0])) < len(b)
+    return [round(float(v), 2) for v in ((b[:, 2].min(), b[:, 2].max()) if over else (np.median(b[:, 2]),) * 2)]
+
+
+def _angle_text(s, b):
+    """The angle of a data set as it was measured. A file with the changing lab angles of one c.m. angle needs wide limits in the deck, and
+    their middle is no angle of the data: then the c.m. angle."""
+    if s.isdiff == 1 and b is not None and len(b) > 1 and s.amax - s.amin > 1 and not is_distribution(b) and np.ptp(b[:, 2]) < 0.01:
+        return f"{round(float(b[:, 2].mean()), 2):g}° c.m."
+    return f"{s.angle:g}°"
 
 
 ONE_ENERGY = 0.001           # MeV: an angular distribution has all its points at one energy

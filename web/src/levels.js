@@ -57,5 +57,34 @@ export function sortLevels(levels, sort, columns) {
   }).sort((a, b) => compare(a.value, b.value, dir) || compare(energy(a.level), energy(b.level), 1)).map((x) => x.level);
 }
 
+// "3/2⁻"
+export function jpiText(l) {
+  const twoJ = Math.round(2 * l.J);
+  return `${twoJ % 2 === 0 ? twoJ / 2 : `${twoJ}/2`}${l.pi > 0 ? "⁺" : "⁻"}`;
+}
+
+// Levels that were chosen, by number, keep what they are: { J, pi, E }. When the deck gains or loses a level the numbers move, and the
+// choice follows: the same J^pi, the closest energies first, at most 0.5 MeV apart (find_levels in azplot/run.py does the same).
+// c: { levels: [number] or null, opts: { number: ... }, keys: { number: { J, pi, E } } }. Returns { levels, opts, keys, gone }, the same
+// objects where nothing changed. gone: the keys of levels that are no longer there.
+export function keepLevels(c, levels) {
+  const named = [...new Set([...(c.levels || []), ...Object.keys(c.opts || {}).map(Number)])];
+  const keys = c.keys || {}, now = new Map(levels.map((l) => [l.index, l]));
+  const near = named.filter((i) => keys[i]).flatMap((i) => levels.filter((l) => l.J === keys[i].J && l.pi === keys[i].pi && Math.abs(l.E - keys[i].E) <= 0.5)
+    .map((l) => [Math.abs(l.E - keys[i].E), i, l.index])).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const to = new Map(), taken = new Set();
+  near.forEach(([, i, n]) => { if (!to.has(i) && !taken.has(n)) { to.set(i, n); taken.add(n); } });
+  const where = (i) => (keys[i] ? to.get(i) : now.has(i) ? i : undefined);          // a choice from before the keys has its number only
+  const moved = named.some((i) => where(i) !== i);
+  const kept = named.map(where).filter((n) => n !== undefined);
+  const next = Object.fromEntries(kept.map((n) => { const l = now.get(n); return [n, { J: l.J, pi: l.pi, E: l.E }]; }));
+  return {
+    levels: moved && c.levels ? c.levels.map(where).filter((n) => n !== undefined) : c.levels,
+    opts: moved && c.opts ? Object.fromEntries(Object.entries(c.opts).filter(([i]) => where(Number(i)) !== undefined).map(([i, o]) => [where(Number(i)), o])) : c.opts,
+    keys: JSON.stringify(next) === JSON.stringify(keys) ? keys : next,
+    gone: named.filter((i) => keys[i] && where(i) === undefined).map((i) => keys[i]),
+  };
+}
+
 // A click on the head of a column: up, down, then back to the order of the deck
 export const nextSort = (sort, key) => (sort?.key !== key ? { key, dir: 1 } : sort.dir > 0 ? { key, dir: -1 } : null);

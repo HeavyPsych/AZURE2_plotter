@@ -124,6 +124,14 @@ and more than one angle. Lists and tables give the angles that were measured, su
   distribution keeps its own entry.
 - **Bottom axis: Angle (c.m.)** draws data and fit against θ_c.m. An empty panel, and the panels of **Fill grid**, choose it themselves when all they
   get are distributions. **Fill grid** writes the energy in the corner.
+- **Angular distribution at an energy**, in the panel editor, draws one at an energy where nobody measured or calculated a distribution. Choose
+  the run, the channel and the energy, and press **Add the distribution**. The panel must be empty or have Angle (c.m.) as bottom axis.
+  - The curve is made of AZURE2's `.extrap` curves at single angles, all read at that energy. So the deck needs test segments at three or more
+    angles, and a run of AZURE2 without data (menu choice 3).
+  - Between the calculated angles it is interpolated, not an R-matrix calculation. The app says how many angles there are, and warns when two are
+    more than 12° apart. For elastic scattering of charged particles the Rutherford part is taken out first, because the rest is smooth.
+  - **Data points within** adds the points of the channel measured close to the energy, from every data set: of each set and angle the nearest one.
+  - Under **Series** the energy, its frame and the window can be changed. The name in the legend follows.
 - Several energies fit in one panel. **Extrapolation (.extrap)** adds AZURE2's curve at the same energy, if the deck has a test segment over the angles.
 - There is no top axis and there are no resonance markers against angle. Data at one angle are left out, with a note.
 - Against an energy, the points of a distribution stand above each other. A note says so.
@@ -164,6 +172,9 @@ This is the text in a corner of a panel. **Fill grid** writes the angle there, o
 - **Extrapolated curves** in the panel editor also lists every curve of a run, by channel and angle. Tick one to add it to the
   panel, at an angle without data too. It becomes a series, with its own colour, line and legend label.
   [An energy range](plotly-view.md#use-only-a-part-of-the-curves) limits them to the part you want.
+- **Angle range**, in the same place, uses only the curves at these c.m. angles, in 2D panels and in the Plotly channel views. An empty box is open.
+  An angular distribution is cut at the limits, and curves without an angle stay. The list of curves shows only those inside the range.
+  **Use these ranges in every panel** copies both ranges.
 
 ### A 3D view, heat map or slider in matplotlib
 
@@ -197,6 +208,20 @@ sets the panel's legend starts hidden.
 ## Results
 
 - **χ²** is computed from the `.out` columns. `chiSquared.out` is shown as a cross-check and flagged when it is out of date.
+  - **norm** is the factor on the data of a segment. A fixed one is grey. A free one has its error from the deck, and is marked when the fit moved it
+    by more than twice that error; hold the mouse on it to see how far, and what it adds to χ². Fitted norms come from `chiSquared.out`, so they
+    are missing when that file is older than the output.
+  - Points that AZURE2 fits without, because a limit in the deck was rounded and they lie just outside it, are said at the top.
+- **Report (PDF)** puts the fit on one A4 page: χ² in total and by channel, the ten data sets that add most to it, the levels above the Wigner
+  limit, the norms, and what to check. It names the output folder and the deck, not where they are.
+- **Published levels** puts energies and widths from the literature beside those of the run. The app looks nothing up: type or paste them, one level
+  per line, as `16.1060(8)  2+  5.3(2) keV`.
+  - E_x is in MeV and the width in keV, unless a unit follows. Errors can be `5.3(2)`, `5.3 ± 0.2` or a column of their own. `?` is a J^π that is
+    not known, `(2+)` one that is not certain, `<` a limit, and `-` no width. What follows the width is a note, and `#` starts a comment.
+  - A level goes with the one of the same Jπ that is nearest in energy, up to 0.5 MeV away; an unknown Jπ with the nearest level left, up to 0.2 MeV.
+  - A difference of more than twice the published error is marked. A level whose energy the deck holds fixed says so: there the energy is what was
+    typed in the deck, not a result.
+  - **Save table** keeps it for all runs, in the folder `state/` of the app. **LaTeX** makes a table of it.
 - **Levels** lists ℓ (for γ channels the multipole), s, γ_int, Γ or ANC, θ² and θ̃² beside the level scheme. The last row of each
   level has Γ_tot and the sums of θ² and θ̃² over its channels. Values and sums above 1 are highlighted.
   - **Click a column heading to sort the levels:** once for up, again for down, a third time for the order of the deck. A level keeps its channels
@@ -332,7 +357,8 @@ there, or when the output of some channels is older than the rest.
 
 ## LaTeX
 
-- Three tables: partial widths with Γ_tot, reduced widths with Wigner limits, and data sets with N and χ²/N.
+- Four tables: partial widths with Γ_tot, reduced widths with Wigner limits, levels beside published ones, and data sets with N and χ²/N.
+  The published levels are those typed in [Results](#results), and keep the digits and errors they were typed with.
 - Choose the levels, the energy that splits physical from background levels, the number of levels per table, landscape, the
   caption and the label.
 - The two level tables have one block of columns per level and one row per pair and channel.

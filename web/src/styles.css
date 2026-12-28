@@ -302,7 +302,11 @@ section.slab:has(> :not(p)) > p { width: 0; min-width: 100%; }          /* the t
 .series-actions { display: flex; }
 .series-body { padding: 4px 8px 8px; border-top: 1px solid var(--line); }
 .dot { width: 11px; height: 11px; display: inline-block; flex: none; border: 1px solid #0003; }
-.levellist { display: flex; flex-direction: column; gap: 3px; max-height: 260px; overflow: auto; padding: 4px 0 6px 6px; }
+.levellist { display: flex; flex-direction: column; gap: 3px; max-height: 260px; overflow: auto; padding: 4px 0 6px 6px;
+  /* a shadow at the end that has more to scroll to: overlay scroll bars show nothing until they are used */
+  background: linear-gradient(var(--sheet) 40%, transparent) top / 100% 30px, linear-gradient(transparent, var(--sheet) 60%) bottom / 100% 30px,
+    linear-gradient(#0009, transparent) top / 100% 9px, linear-gradient(transparent, #0009) bottom / 100% 9px;
+  background-repeat: no-repeat; background-attachment: local, local, scroll, scroll; }
 .mini { display: inline-flex; gap: 4px; font-size: 12px; }
 
 /* ---- spectrum: pick lists of levels and channels beside the figure */
@@ -563,3 +567,10 @@ iframe.pdf { flex: 1; min-width: 0; min-height: 74vh; border: 1px solid var(--ed
 .levellist.datasets { max-height: 210px; }
 .levellist.datasets .check span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .section-right { display: inline-flex; gap: 6px; }
+
+/* ---- results: published levels, the table that is typed beside the one it makes */
+.published { display: grid; grid-template-columns: minmax(380px, 460px) minmax(0, max-content); gap: 18px; align-items: start; }
+.published-edit { display: grid; gap: 8px; }
+.published-edit textarea.tex, .published-edit textarea.tex:placeholder-shown { height: 320px; min-height: 120px; resize: vertical; width: 100%; font-size: 13px; }
+.published tr.alone td { color: var(--dim); }
+@media (max-width: 1100px) { .published { grid-template-columns: minmax(0, 1fr); } }

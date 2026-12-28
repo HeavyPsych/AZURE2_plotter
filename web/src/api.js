@@ -37,7 +37,7 @@ async function handle(res, method, url) {
   if (api && (res.status === 405 || (res.status === 404 && detail === "Not Found"))) {
     throw oldServerError(method, url, `${res.status} ${detail || res.statusText}`);
   }
-  throw new Error(msg);
+  throw Object.assign(new Error(msg), { status: res.status });
 }
 
 export async function getJSON(url, opts = {}) {
@@ -57,6 +57,9 @@ export async function sendJSON(url, body, method = "POST", opts = {}) {
 }
 
 export const postJSON = async (url, body, opts) => (await sendJSON(url, body, "POST", opts)).json();
+
+// A file that the server makes for a plain link; an error comes as its own words
+export const getBlob = async (url) => (await handle(await fetch(url), "GET", url)).blob();
 
 export async function postBlob(url, body) {
   const res = await sendJSON(url, body);

@@ -314,14 +314,14 @@ def channel_choices(run):
 
 
 def channel_groups(run, entrance, exit_, quantity, frame, angles="all", extrap=False, notes=None,
-                   hidden=(), rng=None):
+                   hidden=(), rng=None, theta=None):
     """Every active differential segment of entrance -> exit, without the angular distributions, grouped by its deck angle: theta_lab, or
     None for one at a c.m. angle.
     Returns (kinematics, groups sorted by theta_cm). The fit of a group is the union of its segments'
     fit columns (theory at the data energies; the norm scales only the data, so they lie on one curve).
     extrap: also the .extrap curve of every angle (ex_x, ex_y, ex_th; empty without one), and a group without data for
     every curve at an angle that was not measured. notes: a render.ExtrapNotes to fill.
-    rng: (lowest, highest) E_cm of the .extrap curves to use, or None for all of them.
+    rng: (lowest, highest) E_cm of the .extrap curves to use, or None for all of them. theta: the same for their c.m. angles.
     hidden: orders of the segments not to show. Their points are left out; the group keeps its curves, for the surface,
     and "shown" says whether anything of that angle is drawn (a data set is left, or it never had one)."""
     segs, _ = run.segments()
@@ -331,7 +331,7 @@ def channel_groups(run, entrance, exit_, quantity, frame, angles="all", extrap=F
 
     def curve(found):
         """the .extrap curves found for one angle, as one curve in the panel's frame and quantity"""
-        found = render.cut_extrap(found, rng)
+        found = render.cut_extrap(found, rng, theta)
         if not found:
             return dict(ex_x=np.zeros(0), ex_y=np.zeros(0), ex_th=np.zeros(0))
         E = np.vstack([c["b"] for c in found])
@@ -516,13 +516,13 @@ def smooth_grid(groups, lo, hi, n=None, m=SURFACE_ANGLES, clip=True):
 # ------------------------------------------------------------------ the builder
 class _Builder:
     def __init__(self, lay, get_run, quantity_override, scale, mpl_limits=None, legend_px=None):
-        self.lay, self.get_run, self.q_override = lay, get_run, quantity_override
+        self.lay, self.get_run = lay, get_run
         self.legend_px = legend_px      # (w, h) of the figure legend, estimated by a first build
         self.mpl = mpl_limits or {}     # (row, col, role) -> (xlim, ylim) of matplotlib's axes
         self.F = lay["figure"]
         self.s = float(scale or 1.0)
         self.warnings, self.traces, self.frames = [], [], []
-        self.warnings += render.with_extraps(lay, get_run, channel_views=True) + render.fit_to_axis(lay, get_run, channel_views=True) + render.fits_only(lay)
+        self.warnings += render.in_quantity(lay, quantity_override) + render.with_extraps(lay, get_run, channel_views=True) + render.fit_to_axis(lay, get_run, channel_views=True) + render.fits_only(lay)
         render.one_per_source(lay, get_run)
         self.show_data = bool(self.F.get("show_data", True))
         self.shapes, self.annotations, self.sliders, self.menus = [], [], [], []
@@ -910,11 +910,7 @@ class _Builder:
     # one 2D panel --------------------------------------------------
     def _panel_2d(self, r, c, i, p, ax):
         F, W = self.F, self.warnings
-        quantity = self.q_override or p["quantity"]
-        if quantity != p["quantity"]:
-            p = dict(p, ylim=None)             # the stored limits are in the other quantity's units
-        p = dict(p, quantity=quantity)
-        yf_panel = render._yfactor(p)
+        quantity, yf_panel, kinds = p["quantity"], render._yfactor(p), []
         unit = tex_to_plotly(render.UNIT_TEX[render._unit(p)])
         dom = self.dom[(r, c)]
         legend = self._legend_for(i, p, dom, ax["main_y0"])
@@ -941,12 +937,16 @@ class _Builder:
             elif (run.output_dir, entr) != ref_entr and not render.against_angle(p):
                 k2 = run.kinematics(entr)
                 if abs(k2.lab_factor - kin.lab_factor) > 1e-9 or abs(k2.threshold - kin.threshold) > 1e-9:
-                    W.append(f"panel ({r},{c}) mixes entrance channels; the energy axes use the first series' pair")
+                    said = render.mixed_entrances(p, f"panel ({r},{c})")
+                    if said and said not in W:
+                        W.append(said)
             color = s["color"] or style.CB_PALETTE[auto_color % len(style.CB_PALETTE)]
             auto_color += 1
             if (kind == "data" and not self.show_data) or s.get("_off"):
                 continue        # hidden; skipped after taking its colour, as matplotlib does
-            x = render.x_values(p, kin, b, f"panel ({r},{c})", W)
+            own = run.kinematics(entr)
+            kinds.append(obs)
+            x = render.x_values(p, kin, b, f"panel ({r},{c})", W, own)
             xs_seen.append(x)
             at = "E = %{x:.5g} MeV" if not render.against_angle(p) else \
                 f"E<sub>lab</sub> = {np.mean(run.kinematics(entr).from_ecm('Elab', b[:, 0])):.5g} MeV<br>θ<sub>c.m.</sub> = %{{x:.4g}}°"
@@ -960,7 +960,7 @@ class _Builder:
             src = self._source(run, s)
             if kind == "data":
                 y, e = render.series_values("data", b, quantity, obs)
-                cd = np.column_stack([kin.from_ecm("Ex", b[:, 0]), b[:, 0], kin.from_ecm("Elab", b[:, 0]), b[:, 2],
+                cd = np.column_stack([own.from_ecm("Ex", b[:, 0]), b[:, 0], own.from_ecm("Elab", b[:, 0]), b[:, 2],
                                       e * yf, render.pulls(b)])
                 t = self._data_trace(s, color, x, y * yf, e * yf, common, cd, src, unit)
                 staged.append((3 if s["zorder"] is None else s["zorder"], [t]))
@@ -1004,6 +1004,8 @@ class _Builder:
                     group.append(dict(type="scatter", mode="lines", x=xo, y=_vals(y), line=line, hoverinfo="skip",
                                       **dict(common, showlegend=False)))
                 staged.append((2 if s["zorder"] is None else s["zorder"], group))
+        if said := render.mixed_kinds(kinds, f"panel ({r},{c})"):
+            W.append(said)
         # matplotlib draws by zorder (bands 2, data 3, lines 4); a band's lower edge must stay just before its fill
         for _, group in sorted(staged, key=lambda t: t[0]):
             self.traces.extend(group)
@@ -1037,7 +1039,7 @@ class _Builder:
                 W.append(f"panel ({r},{c}): no parameters.out levels for resonance markers")
             else:
                 X.setdefault("range", _range(span, p["xlog"]))     # the markers must not widen it
-                self._resonances(ax, levels, kin, p["x_bottom"], R, span, p["xlog"], dom)
+                self._resonances(ax, levels, kin, p["x_bottom"], dict(R, levels=render.marked_levels(R, levels, W, f"panel ({r},{c})")), span, p["xlog"], dom)
 
         top = p["x_top"]
         top_id = None
@@ -1257,7 +1259,7 @@ class _Builder:
             W.append(msg)
             self.meta_panels.append(dict(panel=i, row=r, col=c, view=view, domain=list(dom), x=None, y=None, top=None,
                                          x_bottom=p["x_bottom"]))
-        quantity = self.q_override or p["quantity"]
+        quantity = p["quantity"]
         if quantity != p["quantity"]:
             p = dict(p, ylim=None)
         p = dict(p, quantity=quantity)
@@ -1285,7 +1287,7 @@ class _Builder:
         X, notes = p["extrap"], render.ExtrapNotes()
         kin, groups = channel_groups(run, int(entr), int(ext), quantity, p["x_bottom"], C.get("angles", "all"),
                                      extrap=X["show"], notes=notes, hidden=self._hidden(run, C),
-                                     rng=render.extrap_range(X, run.kinematics(int(entr)), p["x_bottom"]))
+                                     rng=render.extrap_range(X, run.kinematics(int(entr)), p["x_bottom"]), theta=render.angle_range(X))
         W += [f"panel ({r},{c}): {t}" for t in notes.lines()]
         for g in groups:
             g["show_ex"] = g["shown"] and len(g["ex_x"]) > 0
@@ -1376,10 +1378,12 @@ class _Builder:
                              "kept view; drawn from the default view")
         return copy.deepcopy(CAMERAS["default"])
 
-    def _cb_width(self, dom, tick):
+    def _cb_width(self, dom, tick, ctx):
         """Width (paper fraction) a channel view keeps free at the right of its cell for its colour bar:
         a gap, the bar, its tick labels and its rotated title (sizes as _colorbar)."""
-        px = 4 + self.pt(10) + 3.2 * tick * 0.9 + 1.4 * tick + 4
+        top = max((float(np.nanmax(np.abs(v))) for g in ctx["groups"] for v in (g["fit_y"], g["ex_y"]) if len(v) and np.isfinite(v).any()), default=0) * ctx["yf"]
+        letters = 5.0 if not ctx["C"].get("zlog") and (top >= 1e4 or 0 < top < 1e-3) else 3.2           # 7.5x10^4 beside 7500
+        px = 4 + self.pt(10) + letters * tick * 0.9 + 1.4 * tick + 4
         return min(0.35 * (dom[1] - dom[0]), px / self.pw)
 
     def _colorbar(self, strip, title, tick):
@@ -1430,7 +1434,7 @@ class _Builder:
         r, c, i = ctx["r"], ctx["c"], ctx["i"]
         x0, x1, y0, y1 = dom
         bar = C.get("colorbar", True)
-        cb_w = self._cb_width(dom, self.A3["tick"]) if view == "surface" and bar else 0
+        cb_w = self._cb_width(dom, self.A3["tick"], ctx) if view == "surface" and bar else 0
         A, tsize = self.A3, self.A3["title"]
         self.nscene += 1
         sid = "scene" if self.nscene == 1 else f"scene{self.nscene}"
@@ -1693,7 +1697,7 @@ class _Builder:
         r, c, i = ctx["r"], ctx["c"], ctx["i"]
         x0, x1, y0, y1 = dom
         bar = C.get("colorbar", True)
-        cb_w = self._cb_width(dom, self.A2["tick"]) if bar else 0
+        cb_w = self._cb_width(dom, self.A2["tick"], ctx) if bar else 0
         xa = self.new_axis("x", dict(self.base_axis(p["xlog"]), domain=[x0, x1 - cb_w], anchor=self.ref("y", self.ny + 1),
                                      title=self.title(ctx["xlab"])))
         ya = self.new_axis("y", dict(self.base_axis(False), domain=[y0, y1], anchor=xa, title=self.title(THETA)))

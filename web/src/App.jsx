@@ -18,7 +18,7 @@ const TONES = [["dark", "Dark"], ["light", "Light"]];      // the two sets of co
 // what each tab restores from localStorage (cleared by its error boundary's Reset)
 const SAVED = {
   runs: ["azplot.runsSel"],
-  figure: ["azplot.layout", "azplot.sel", "azplot.layName", "azplot.previewDpi", "azplot.fit", "azplot.export", "azplot.addSort", "azplot.renderer"],
+  figure: ["azplot.layout", "azplot.sel", "azplot.layName", "azplot.savedAs", "azplot.previewDpi", "azplot.fit", "azplot.export", "azplot.addSort", "azplot.renderer"],
   results: ["azplot.resultsRun", "azplot.resultsView", "azplot.levelUnit", "azplot.levelSort", "azplot.compareLevelSort"],
   spectrum: ["azplot.spectrum"],
   mcmc: ["azplot.mcmc"],

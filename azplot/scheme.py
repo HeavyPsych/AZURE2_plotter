@@ -17,6 +17,7 @@ from matplotlib.ticker import AutoMinorLocator
 
 from . import physics, style
 from .render import _merge, _Style, _tex
+from .run import find_levels, level_key, level_name
 
 FORMATS = {"pdf": "application/pdf", "svg": "image/svg+xml", "png": "image/png", "jpg": "image/jpeg",
            "csv": "text/csv; charset=utf-8"}
@@ -28,6 +29,7 @@ DEFAULT = {
     "channels": None,              # None: every particle pair | list of pair keys (gamma pairs allowed)
     "only_decaying": False,        # leave out levels without a width in any of the drawn channels
     "level_opts": {},              # {"<index>": {"color", "label"}}
+    "level_keys": {},              # {"<index>": {"J", "pi", "E"}}: what the chosen levels are, for when the deck changes
     "channel_opts": {},            # {"<pair key>": {"color", "label"}}
     # ---- arrangement
     "arrangement": "columns",      # columns: one per J^pi | ladder: one stack, J^pi written at each level
@@ -91,7 +93,7 @@ def normalize(scheme):
     for k in ("levels", "channels"):
         if s[k] is not None:
             s[k] = [int(i) for i in s[k]]
-    for k in ("runs", "level_opts", "channel_opts"):
+    for k in ("runs", "level_opts", "channel_opts", "level_keys"):
         if not isinstance(s[k], dict):
             raise ValueError(f"{k} must be an object")
     colors = [s["bar_color"], s["shade_color"]] + [o.get("color") for k in ("level_opts", "channel_opts")
@@ -129,11 +131,36 @@ def compound_tex(pairs):
     return f"${physics.nuclide_tex(p['z1'] + p['z2'], round(p['m1']) + round(p['m2']))}$" if p else ""
 
 
+def chosen_levels(s):
+    """The numbers of the levels that a scheme names"""
+    return sorted({*(s["levels"] or ()), *(int(k) for k in s["level_opts"])})
+
+
+def with_level_keys(s, run):
+    """The scheme with what each level is that it names by a number, where it does not say so yet"""
+    now = {lev["index"]: lev for lev in run.levels() or []}
+    keys = {str(i): s["level_keys"].get(str(i)) or level_key(now[i]) for i in chosen_levels(s) if str(i) in s["level_keys"] or i in now}
+    return dict(s, level_keys=keys)
+
+
+def same_levels(s, levels):
+    """(the scheme with the numbers that its levels have now, the names of those that are gone). A level is known by J^pi and its energy;
+    a file from before 2026-12-28 has numbers only, and keeps them."""
+    keys = {i: k for i, k in s["level_keys"].items() if int(i) in chosen_levels(s)}
+    to, now = find_levels(keys, levels), {lev["index"]: lev for lev in levels}
+    new = lambda i: to[i] if i in to else i
+    return dict(s, levels=None if s["levels"] is None else [new(i) for i in s["levels"] if new(i) is not None],
+                level_opts={str(new(int(i))): o for i, o in s["level_opts"].items() if new(int(i)) is not None},
+                level_keys={str(new(int(i))): level_key(now[new(int(i))]) for i in keys if new(int(i)) is not None}), \
+        [level_name(k) for i, k in keys.items() if new(int(i)) is None]
+
+
 def select(s, run):
     """(levels, pairs) to draw, both read from the run now."""
     levels = run.levels()
     if levels is None:
         raise ValueError("this run has no parameters.out, so it has no levels")
+    s, _ = same_levels(s, levels)
     pairs = [run.pair_info(k) for k in sorted(run.deck.pairs)]
     drawn = [p for p in pairs if (not p["gamma"] if s["channels"] is None else p["key"] in s["channels"])]
     keys = {p["key"] for p in drawn}
@@ -187,8 +214,12 @@ def build(scheme, get_run):
     run = get_run(s["run"])
     if run is None:
         raise ValueError("choose a run first" if not s["run"] else f"run {s['run']!r} is not in the run list")
-    levels, drawn, pairs = select(s, run)
     warnings = []
+    if run.levels() is not None:
+        s, lost = same_levels(s, run.levels())
+        if lost:
+            warnings.append(f"no longer in this run, so left out: {', '.join(lost)}")
+    levels, drawn, pairs = select(s, run)
     lo, hi = energy_range(s, levels, drawn)
     keys = {p["key"] for p in drawn}
     lopt = lambda lev: s["level_opts"].get(str(lev["index"])) or {}      # noqa: E731
