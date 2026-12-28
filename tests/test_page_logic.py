@@ -561,6 +561,20 @@ def test_the_rays_come_when_two_nuclei_become_one_and_go_when_it_breaks_up(react
         assert abs(lit[-1] / 30 - breakup) < 0.1
 
 
+def test_the_motion_is_smooth(reaction):
+    """No stop before the two nuclei touch, no snap when they do, and no trembling (user, 2026-12-28: "quite clunky")"""
+    got = js("reaction.js", """const h = 1 / 60, T = m.TIMES.end, a = [], v = [];
+      for (let e = 0; e < m.EXITS.length; e++) {
+        const at = (t) => m.frame(e * T + t).discs, small = (t) => at(t).slice(0, 4).reduce((s, p) => s + p.y / 4, 0);
+        for (let t = 0.9; t < T - 1.2; t += h) { const [p, q, r] = [at(t - h), at(t), at(t + h)]; a.push(Math.max(...q.map((_, i) => Math.hypot(r[i].x - 2 * q[i].x + p[i].x, r[i].y - 2 * q[i].y + p[i].y))) / h / h); }
+        let touch = 0; while (!m.frame(e * T + touch).rays) touch += h;
+        for (let t = 1; t < touch; t += h) v.push((small(t - h) - small(t)) / h);
+      }
+      a.sort((x, y) => x - y); return { worst: a.at(-1), usual: a[Math.floor(0.95 * a.length)], slowest: Math.min(...v) };""")
+    assert got["worst"] < 120 and got["usual"] < 35, got          # radii of a disc per s²; before: 464 and 61
+    assert got["slowest"] > 2, got                                # radii per s; before: 0.8
+
+
 def test_each_piece_flies_its_own_way(reaction):
     """The directions in the list of exits are chosen so that nothing meets the headline"""
     exits = js("reaction.js", "return m.EXITS")

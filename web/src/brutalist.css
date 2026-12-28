@@ -70,10 +70,11 @@
 main > .reaction ~ .page { position: relative; }
 .reaction { position: absolute; left: calc(var(--fx) - 7.6em); top: 0; width: calc(100vw - var(--fx) + 7.6em); height: 100%; font-size: calc(.16 * var(--ar)); transform-origin: 7.6em var(--fy); pointer-events: none; }
 /* the rays: none, until two nuclei become one. They shoot out of it, stay as long as it lives, and go out when it breaks up.
-   In steps, as many as the reaction has pictures: a smooth change, 60 times a second, costs Firefox twice the processor time */
-.burst { position: absolute; left: calc(var(--fx) - 2300px); top: calc(var(--fy) - 2300px); width: 4600px; height: 4600px; background: var(--sky-rays) center / contain no-repeat; pointer-events: none;
-  opacity: 0; visibility: hidden; transform: scale(.12); transition: opacity .9s steps(12), transform 0s .9s, visibility 0s .9s; }
-.burst.on { opacity: 1; visibility: visible; transform: none; transition: opacity .1s steps(2), transform .6s steps(12); }
+   They are a finished picture (Reaction.jsx), uncovered from the middle: growing it would paint it again at every size.
+   Until then it is transparent and not hidden: a hidden one is made ready only when it is first seen, and the reaction stops for that moment */
+.burst { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: var(--fx) var(--fy); pointer-events: none;
+  opacity: 0; clip-path: circle(0 at var(--fx) var(--fy)); transition: opacity .6s steps(12), clip-path 0s .6s; }
+.burst.on { opacity: 1; clip-path: circle(2300px at var(--fx) var(--fy)); transition: opacity .1s, clip-path .75s cubic-bezier(.2, .6, .4, 1); }
 @media (prefers-reduced-motion: reduce) { .burst, .burst.on { transition: none; } }
 /* a narrower window: the first floor would hide the reaction, so it plays above it, in the strip of the headline, --strip high */
 @media (max-width: 1849px) {
@@ -180,8 +181,8 @@ main > .reaction ~ .page { position: relative; }
 [data-look="brutalist"] .about .path .program { background: var(--fin); box-shadow: 0 6px 0 var(--shaft); }
 [data-look="brutalist"] .about .path .here { background: var(--accent); color: var(--on-accent); }
 [data-look="brutalist"] .about .open { background: var(--brick); color: var(--on-brick); padding-block: 46px 40px; }
-[data-look="brutalist"] .about .open h2 { font-size: clamp(27px, 4.3vw, 84px); font-weight: 900; font-stretch: 125%; letter-spacing: -.045em; line-height: 1.05; margin-bottom: 26px; }
-.about .open .star { height: .74em; width: auto; margin-left: .06em; vertical-align: -.02em; fill: #ffc42e; }      /* yellow in both looks, as high as the capitals */
+[data-look="brutalist"] .about .open h2 { font-size: clamp(27px, 4.3vw, 84px); font-weight: 900; font-stretch: 125%; letter-spacing: -.045em; line-height: 1.05; margin-bottom: 26px; text-align: center; text-wrap: balance; }
+.about .open .star { height: .74em; width: auto; margin-inline: .06em; vertical-align: -.02em; fill: #ffc42e; }      /* yellow in both looks, as high as the capitals */
 [data-look="brutalist"] .about .way { border-top: 2px solid var(--on-brick); }
 [data-look="brutalist"] .about .way b { font-size: 19px; font-weight: 800; font-stretch: 125%; letter-spacing: -.01em; }
 [data-look="brutalist"] .about .way:is(:hover, :focus-visible) { background: var(--on-brick); color: var(--brick); box-shadow: -16px 0 0 var(--on-brick), 16px 0 0 var(--on-brick); }

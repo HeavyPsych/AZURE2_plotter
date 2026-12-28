@@ -13,6 +13,8 @@ const Rm = () => <span className="whole">R-matrix</span>;
 
 let opened = false;      // the headline moves once, the first time the tab is opened
 
+const STAR = <svg className="star" viewBox="0 0 100 91" aria-hidden="true"><polygon points="50.0,0.0 62.3,33.0 97.6,34.5 70.0,56.5 79.4,90.5 50.0,71.0 20.6,90.5 30.0,56.5 2.4,34.5 37.7,33.0" /></svg>;
+
 export default function AboutTab({ build, runs, loaded, onTab }) {
   const [first] = useState(() => !opened);
   useEffect(() => { opened = true; }, []);
@@ -97,7 +99,7 @@ export default function AboutTab({ build, runs, loaded, onTab }) {
         </section>
 
         <section className="floor open">
-          <h2>Change it. Improve it. Share <span className="whole">it. <svg className="star" viewBox="0 0 100 91" aria-hidden="true"><polygon points="50.0,0.0 62.3,33.0 97.6,34.5 70.0,56.5 79.4,90.5 50.0,71.0 20.6,90.5 30.0,56.5 2.4,34.5 37.7,33.0" /></svg></span></h2>
+          <h2><span className="whole">{STAR} Change</span> it. Improve it. Share <span className="whole">it. {STAR}</span></h2>
           <div className="halves">
             <div>
               <p>The code is open under the GNU General Public License, version 3. You may use it, read it, change it and pass it on. If you pass on a

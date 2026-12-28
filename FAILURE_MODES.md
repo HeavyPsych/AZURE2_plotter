@@ -3,6 +3,20 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **The reaction behind the About tab was not smooth** (2026-12-28, seen by the user).
+  - Symptom: "quite clunky". The two nuclei almost stopped before they touched and then snapped together, the discs trembled, and the whole page
+    stood still when the rays came. Every still picture of it was right.
+  - Cause: four things. Forces that began at once (worst acceleration 464 radii of a disc per s²). 20 pictures in a second, started by a timer. The
+    rays, a drawing 4600 px wide that grew and was painted again at every size: 250 ms without a new picture in Firefox and 483 ms in Chrome. And
+    the page was asked for its sizes and colours for every picture.
+  - Fix: every force takes some tenths of a second to begin, and the discs are shown at the mean of their places over 0.07 s (worst acceleration 36).
+    60 pictures in a second, when the screen asks for them. The rays are painted once and uncovered from the middle.
+  - Traps on the way: rays with `visibility: hidden` are made ready only when they are first seen, which stops Firefox. Reading one pixel to force
+    the painting stops Chrome instead.
+  - Checked: `test_the_motion_is_smooth` fails for the old version. The longest stop as the rays come is now 50 to 100 ms in Chrome and mostly 50 to
+    85 ms in Firefox (once 242 ms, in the first start after a new build).
+  - Price: about 75% of one core in Firefox and 70% in Chrome, beside 40 and 51% with 20 pictures in a second. Firefox had no window on the screen,
+    and probably no graphics card. Only while the About tab is open and the window is in use.
 - **The nucleons behind the About tab went through each other** (2026-12-28, seen by the user).
   - Symptom: discs slid into each other when two nuclei met or one broke up, and a disc behind another one was suddenly in front.
   - Cause: every disc went in a straight line from its place in one nucleus to its place in the next, and the places themselves were up to 10%
