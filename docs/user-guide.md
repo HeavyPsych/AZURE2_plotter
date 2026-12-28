@@ -110,7 +110,15 @@ Good to know:
 - Choose cross section or S-factor, and the unit.
 - Choose the energy on the bottom and top axes: E_x, E_cm or E_lab.
 - Set limits, a log scale and your own axis titles.
-- Add resonance markers (dashed lines with Jπ, with optional Γ_tot shading) and a residual strip.
+- Add resonance markers (dashed lines with Jπ, with optional Γ_tot shading) and a residual strip. The markers also work in the
+  [3D views, the heat map and the slider](plotly-view.md#mark-the-resonances). You can set:
+  - **Which levels:** all in the range, or the ones you tick. Of all in the range you can leave out those wider than a value in keV (background levels),
+    those that do not decay into the channel of the panel, and single J^π.
+  - **Colour by:** one colour, J^π or parity, with an entry in the legend for each. A J^π has the same colour in every figure and every run, and you can change
+    it. 0⁺, 1⁻, 2⁺, 3⁻ and 4⁺ have the five colours that are easiest to tell apart; with more than about five, keep the labels on.
+  - **Label:** any of J^π, E_x (with its decimals) and Γ, in the colour of the line or in one of its own.
+  - **Single levels:** **Style** beside a level gives it its own colour, line and label (LaTeX works), hides its label, or moves it by some points, for
+    example where labels crowd. **Style\*** marks a level that has settings of its own. They stay with the level when the deck gains or loses one.
 
 ### Angular distributions
 
@@ -212,8 +220,15 @@ sets the panel's legend starts hidden.
     by more than twice that error; hold the mouse on it to see how far, and what it adds to χ². Fitted norms come from `chiSquared.out`, so they
     are missing when that file is older than the output.
   - Points that AZURE2 fits without, because a limit in the deck was rounded and they lie just outside it, are said at the top.
-- **Report (PDF)** puts the fit on one A4 page: χ² in total and by channel, the ten data sets that add most to it, the levels above the Wigner
-  limit, the norms, and what to check. It names the output folder and the deck, not where they are.
+- **Report (PDF)** writes the fit on a few A4 pages, usually three. It names the output folder and the deck, not where they are.
+  - *Page 1 stands alone:* χ², what to check, the channels with χ²/N of every data set as a dot, χ² per point against energy with the levels, how far
+    the points are from the fit, and the data sets that add most to χ².
+  - *Page 2* shows the first six of those with their fit and (data − fit)/error.
+  - *Page 3* has all levels, with what they decay to and the channel nearest to its Wigner limit, and the norms.
+  - **To check** says what AZURE2 does not: data left out, levels wider than the Wigner limit in one channel (those far from the data are counted apart, as
+    background levels often are), data sets where a single point has more than half of χ², and data sets that another norm would help most.
+  - **best norm** is the factor on the data of one set that gives its lowest χ² with the fit as it is. In bold, it takes more than half of χ² away, and no single point is to blame: then
+    the scale of the data is off rather than the shape of the fit. It is not a fit: the levels would move too if the norm were free.
 - **Published levels** puts energies and widths from the literature beside those of the run. The app looks nothing up: type or paste them, one level
   per line, as `16.1060(8)  2+  5.3(2) keV`.
   - E_x is in MeV and the width in keV, unless a unit follows. Errors can be `5.3(2)`, `5.3 ± 0.2` or a column of their own. `?` is a J^π that is

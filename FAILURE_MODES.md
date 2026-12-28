@@ -3,6 +3,22 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **Resonance markers were switched on and nothing appeared** (2026-12-28), in the 3D views, the heat map and the slider: the panel editor offers them for
+  every view, and only 2D panels drew them. Now all do (`tests/test_markers3d.py`). Three things went wrong on the way, none of them with a message:
+  - *Lines over the surface that are in the figure and cannot be seen.* Plotly draws a half-transparent 3D line apart from the solid surface, and it loses against
+    it. They are solid now, and 0.4% of the vertical axis above the surface. Dashes fall apart into dots there, so they are unbroken too.
+  - *An energy axis from -40 to 80 MeV on the heat map.* The band of a level that is 45 MeV wide widens an automatic axis. With markers the axis is fixed first.
+  - *Labels that vanish.* plotly.js hides a note in 3D that is not inside the axes, also when only rounding puts it outside, and wants the logarithm of
+    its height on a log axis.
+- **A click on a J^π in the legend hid nothing** (2026-12-28, found while it was built). Lines, bands and labels of the markers are shapes and notes for Plotly, and a legend
+  entry switches curves only. The page and the saved HTML now carry the click over by name (`web/src/marks.js`, `MARKS_JS`), checked by a real click in Firefox
+  and Chrome.
+- **Two spins with one colour** (2026-12-28, found on a ¹⁶O deck that goes up to 8⁺, before anyone used it): seven colours a parity began again at J = 7, so 7⁻ looked like 0⁺.
+  There are nine now, up to J = 8.
+- **The report said "Nothing was found wrong" of a fit with χ²/N = 14 and levels far above the Wigner limit** (2026-12-28). "To check" compared only the deck with
+  the output. It now also says levels above the limit, data sets where one point has most of χ², and those whose scale is off. In AZURE2's own ¹³N example
+  a single point has nearly all of χ² of one data set, which no table had shown. The sum of Γ/Γ_W over the channels of a level, which the
+  report used, can be above 1 with every channel below its limit: it is the largest single channel now.
 - **A second review of the whole app found 15 faults that no test had seen** (2026-12-28). Each has a test in `tests/test_second_review.py`
   that fails for the old version, except where it says otherwise.
   - *Another level under the chosen name.* Level schemes and resonance lines kept their levels by number. A deck that gained or lost a level moved

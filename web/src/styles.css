@@ -308,6 +308,12 @@ section.slab:has(> :not(p)) > p { width: 0; min-width: 100%; }          /* the t
     linear-gradient(#0009, transparent) top / 100% 9px, linear-gradient(transparent, #0009) bottom / 100% 9px;
   background-repeat: no-repeat; background-attachment: local, local, scroll, scroll; }
 .mini { display: inline-flex; gap: 4px; font-size: 12px; }
+.levellist .pick > span.check { white-space: pre-wrap; }
+/* the spins and parities of a run: which are shown, and their colours */
+.jpis { display: flex; flex-wrap: wrap; gap: 3px 12px; padding: 2px 0 6px; }
+.jpi { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.jpis .jpi { min-width: 66px; }
+.jpi input[type=color] { width: 24px; height: 20px; padding: 0; }
 
 /* ---- spectrum: pick lists of levels and channels beside the figure */
 .spectrum-tab { grid-template-columns: 384px minmax(0, 1fr); }

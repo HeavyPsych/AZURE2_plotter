@@ -25,7 +25,7 @@ from matplotlib.ticker import LogLocator, MaxNLocator
 from plotly.colors import sample_colorscale
 from scipy.interpolate import CubicSpline, PchipInterpolator
 
-from . import physics, render, style
+from . import markers, physics, render, style
 from .tex import is_valid, tex_source
 
 FONT = "STIXGeneral, 'STIX Two Text', STIX, 'Times New Roman', serif"
@@ -43,6 +43,8 @@ CAMERAS = {"default": dict(eye=dict(x=1.8, y=-1.8, z=0.82), center=dict(x=0.0, y
            "side": dict(eye=dict(x=2.4, y=0.0, z=0.15))}
 BOX3D = (1.6, 1.0, 0.85)                   # the 3D box: energy, angle, height
 GAP3D = (13.5, 31.5)                       # 3D: axis to numbers, numbers to title, pt (18 px, and 30 px moved out by 40%)
+WALL3D = 1.6                               # how much wider a resonance marker is drawn in 3D than in 2D: between surface, grid and points a thin one is lost
+LIFT3D = 0.004                             # how far above the surface its resonance markers lie, as a part of the vertical axis
 GRID3D = 0.8                               # width of the grid lines on a surface, pt
 VIEWS3D = ("surface", "stacked")
 EDGE3D = 8                                 # px between a 3D panel and the edge of the figure, or the next one: its labels are inside
@@ -743,8 +745,9 @@ class _Builder:
             view = p.get("view", "2d")
             n0 = len(self.traces)
             if view == "2d":
+                self.spins = 0                      # entries of resonance markers, after the series
                 self._panel_2d(r, c, i, p, twod[(r, c)])
-                self.rank += len(p["series"])
+                self.rank += len(p["series"]) + self.spins
             else:
                 self._panel_channel(r, c, i, p, view)
                 for t in self.traces[n0:]:          # legend order: panels in grid order, as matplotlib
@@ -1029,17 +1032,11 @@ class _Builder:
         if yr:
             Y["range"] = yr
 
-        R = p["resonances"]
-        if R["show"] and kin is not None and span:
-            rrun = self.get_run(R["run"] or (p["series"][0]["run"] if p["series"] else None))
-            levels = rrun.levels() if rrun else None
-            if rrun and rrun.unreadable_levels():
-                W.append(f"panel ({r},{c}): {rrun.level_notes()[0]}")
-            if not levels:
-                W.append(f"panel ({r},{c}): no parameters.out levels for resonance markers")
-            else:
+        if kin is not None and span:
+            marked = self._marked(p, self.get_run(p["series"][0]["run"]) if p["series"] else None, kin, span, f"panel ({r},{c})")
+            if marked:
                 X.setdefault("range", _range(span, p["xlog"]))     # the markers must not widen it
-                self._resonances(ax, levels, kin, p["x_bottom"], dict(R, levels=render.marked_levels(R, levels, W, f"panel ({r},{c})")), span, p["xlog"], dom)
+                self._resonances(ax, marked, p, span, dom, legend, i)
 
         top = p["x_top"]
         top_id = None
@@ -1149,54 +1146,143 @@ class _Builder:
                               "<br>pull = %{customdata[5]:.2f}<br>%{meta}<extra></extra>")
         return t
 
-    def _resonances(self, ax, levels, kin, frame, R, span, xlog, dom):
-        x0, x1 = sorted(span)
-        chosen = []
-        for lev in levels:
-            x = kin.from_ecm(frame, lev["E"] - kin.threshold)
-            if R["levels"] == "in_range" or (isinstance(R["levels"], list) and lev["index"] in R["levels"]):
-                if x0 <= x <= x1:
-                    chosen.append((x, lev))
-        chosen.sort(key=lambda t: t[0])
+    def _marked(self, p, own, kin, span, where, channel=None):
+        """The resonance markers inside span (markers.marks). own: the run of the panel, channel: (run, exit pair) of a channel view"""
+        R = p["resonances"]
+        if not R["show"]:
+            return []
+        run = self.get_run(R["run"]) if R["run"] else own
+        levels = run.levels() if run else None
+        if run and run.unreadable_levels():
+            self.warnings.append(f"{where}: {run.level_notes()[0]}")
+        if not levels:
+            self.warnings.append(f"{where}: no parameters.out levels for resonance markers")
+            return []
+        found = markers.marks(R, levels, kin, p["x_bottom"], span, self.warnings, where, render.marker_exits(p, self.get_run, run, channel))
+        for m in found:
+            m["html"] = tex_to_plotly(m["text"], self.warnings, f"{where} label of a level") if m["text"] else ""
+            m["entry"] = tex_to_plotly(m["group"]) if m["group"] else None
+        return found
+
+    def _mark_line(self, m, lw=1.0):
+        line = dict(color=_rgba(m["color"]), width=self.pt(m["lw"]) * lw)
+        return dict(line, dash=DASH[m["ls"]]) if DASH.get(m["ls"]) else line
+
+    def _mark_entry(self, m, legend, i):
+        """The name of a marker's group: a click on its entry in the legend hides everything of that name (MARKS_JS, web/src/marks.js)"""
+        return f"mark {self._group(m['entry'], i)}" if legend and m["entry"] else None
+
+    def _resonances(self, ax, marks, p, span, dom, legend, i, layer="below"):
+        R, xlog, (x0, x1) = p["resonances"], p["xlog"], sorted(span)
         top = R["label_pos"] != "bottom"
         rot = R["rotation"]
-        if xlog and x0 > 0:
-            frac = [(math.log(x) - math.log(x0)) / (math.log(x1) - math.log(x0)) for x, _ in chosen]
-        else:
-            frac = [(x - x0) / (x1 - x0) for x, _ in chosen]
-        width_in = max(1e-3, (dom[1] - dom[0]) * self.pw / (96.0 * self.s))
-        min_frac = R["fontsize"] * 1.4 / 72.0 / width_in
-        tiers, last = [], {}
-        for f in frac:
-            t = 0
-            while t in last and f - last[t] < min_frac:
-                t += 1
-            last[t] = f
-            tiers.append(t)
         yref = f"{ax['y']} domain"
-        for (x, lev), tier in zip(chosen, tiers):
-            if R["width_shade"] and lev.get("total_width", 0) > 0:      # not for a width that is nan
-                w = lev["total_width"] * kin.width_scale(frame)
-                self.shapes.append(dict(type="rect", xref=ax["x"], yref=yref, x0=x - w / 2, x1=x + w / 2, y0=0, y1=1,
-                                        fillcolor=_rgba(R["color"]), opacity=float(R["shade_alpha"]),
-                                        line=dict(width=0), layer="below"))
-            line = dict(color=_rgba(R["color"]), width=self.pt(R["lw"]))
-            if DASH.get(R["ls"]):
-                line["dash"] = DASH[R["ls"]]
-            self.shapes.append(dict(type="line", xref=ax["x"], yref=yref, x0=x, x1=x, y0=0, y1=1, line=line,
-                                    opacity=float(R["alpha"]), layer="below"))
-            if R["label"] == "none":
-                continue
-            text = tex_to_plotly(physics.jpi_tex(lev["J"], lev["pi"]))
-            if R["label"] == "jpi+E":
-                text += f" {lev['E']:.2f}"
-            step = 0.12 * tier
-            self.annotations.append(dict(text=text, x=math.log10(x) if xlog else x,      # log axis: log10 for annotations
+        for m in marks:
+            name = self._mark_entry(m, legend, i)
+            named = dict(name=name) if name else {}
+            if R["width_shade"] and m["half"] > 0:
+                self.shapes.append(dict(type="rect", xref=ax["x"], yref=yref, x0=m["x"] - m["half"], x1=m["x"] + m["half"], y0=0, y1=1,
+                                        fillcolor=_rgba(m["color"]), opacity=float(R["shade_alpha"]), line=dict(width=0), layer=layer, **named))
+            self.shapes.append(dict(type="line", xref=ax["x"], yref=yref, x0=m["x"], x1=m["x"], y0=0, y1=1, line=self._mark_line(m),
+                                    opacity=float(R["alpha"]), layer=layer, **named))
+        shown = [m for m in marks if m["html"]]
+        if xlog and x0 > 0:
+            frac = [(math.log(m["x"]) - math.log(x0)) / (math.log(x1) - math.log(x0)) for m in shown]
+        else:
+            frac = [(m["x"] - x0) / (x1 - x0) for m in shown]
+        width_in = max(1e-3, (dom[1] - dom[0]) * self.pw / (96.0 * self.s))
+        for m, tier in zip(shown, markers.tiers(frac, R["fontsize"] * 1.4 / 72.0 / width_in)):
+            step, name = 0.12 * tier, self._mark_entry(m, legend, i)
+            self.annotations.append(dict(text=m["html"], x=math.log10(m["x"]) if xlog else m["x"],      # log axis: log10 for annotations
                                          y=(0.98 - step) if top else (0.02 + step), xref=ax["x"],
                                          yref=yref, showarrow=False, textangle=-float(rot),
                                          xanchor="left" if rot else "center", yanchor="top" if top else "bottom",
-                                         xshift=self.pt(2) if rot else 0,
-                                         font=dict(size=self.pt(R["fontsize"]), color=_rgba(R["color"]))))
+                                         xshift=self.pt((2 if rot else 0) + m["dx"]), yshift=self.pt(m["dy"]),
+                                         font=dict(size=self.pt(R["fontsize"]), color=_rgba(m["label_color"])), **(dict(name=name) if name else {})))
+        for m in markers.legend_entries(marks):         # shapes have no entry of their own that a click could switch
+            if self._show_in_legend(legend, m["entry"], i):
+                self.traces.append(dict(type="scatter", mode="lines", x=[None], y=[None], xaxis=ax["x"], yaxis=ax["y"], name=m["entry"], showlegend=True, legend=legend,
+                                        legendgroup=self._mark_entry(m, legend, i), line=self._mark_line(m), opacity=float(R["alpha"]), hoverinfo="skip"))
+                if (p["view"] or "2d") == "2d":          # after the series of the panel, whose entries have the numbers before
+                    self.traces[-1]["legendrank"] = 1000 + self.rank + len(p["series"]) + self.spins
+                    self.spins += 1
+
+    def _resonances3d(self, ctx, sid, sheet, camera, length):
+        """Resonance markers of a 3D panel: a line up the wall behind the box, with the name of the level at its end, that goes on over the surface
+        (or from curve to curve) at that energy. The width of a level is two thin lines, at E - Γ/2 and E + Γ/2: planes would hide the surface.
+        sheet: (energies, angles, values) of the surface, or None. length: of the energy axis on the screen, px."""
+        p, groups, (x0, x1), i, legend = ctx["p"], ctx["groups"], ctx["lo_hi"], ctx["i"], ctx["legend"]
+        marks = self._marked(p, ctx["run"], ctx["kin"], (x0, x1), f"panel ({ctx['r']},{ctx['c']})", (ctx["run"], ctx["ext"]))
+        calc = [t for t in self.traces if t.get("scene") == sid and t.get("mode") != "markers"] or [t for t in self.traces if t.get("scene") == sid]
+        ax, R = self.layout[sid]["zaxis"], p["resonances"]
+        zlog = ax["type"] == "log"
+        z = np.concatenate([np.ravel(np.asarray(t["z"], float)) for t in calc]) if calc else np.zeros(0)
+        z = z[np.isfinite(z) & (z > 0 if zlog else True)]
+        if not marks or not len(z) or x1 <= x0:
+            return
+        lo, hi = sorted(10.0 ** v if zlog else v for v in ax["range"]) if "range" in ax else (float(z.min()), float(z.max()))
+        th = np.concatenate([np.ravel(np.asarray(t["y"], float)) for t in calc])
+        ends = sorted((float(np.nanmin(th)), float(np.nanmax(th))), reverse=camera["eye"]["y"] > camera.get("center", {}).get("y", 0.0))
+        near, far = ends                        # the angle next to the eye, and that of the wall behind
+
+        def over(x):
+            """(angles, values) of the surface at this energy, inside the vertical axis"""
+            if sheet is not None:
+                E, TH, Z = (np.asarray(v, float) for v in sheet)
+                k = int(np.clip(np.searchsorted(E, x) - 1, 0, len(E) - 2))
+                f = (x - E[k]) / (E[k + 1] - E[k])
+                TH = np.broadcast_to(TH if TH.ndim == 2 else TH[:, None], Z.shape)
+                a, v = (q[:, k] * (1 - f) + q[:, k + 1] * f for q in (TH, Z))
+            else:
+                at = [(np.interp(x, gx, gt), np.interp(x, gx, gy) * ctx["yf"]) for gx, gy, gt in map(_theory, groups) if len(gx) > 1 and gx[0] <= x <= gx[-1]]
+                a, v = np.array(at).T if at else (np.zeros(0), np.zeros(0))
+            v = np.where((v >= lo) & (v <= hi), v, np.nan)
+            v = np.minimum(v * (hi / lo) ** LIFT3D if zlog else v + LIFT3D * (hi - lo), hi)
+            order = np.argsort(a)
+            return a[order], v[order]
+
+        grey, first = render.DEFAULT_PANEL["resonances"]["color"], {id(m) for m in markers.legend_entries(marks)}
+
+        def line(m, x, a, v, width, over):
+            """Up the wall as chosen; over the surface unbroken and not see-through, and black for the usual grey: anything less is lost in it"""
+            name = self._mark_entry(m, legend, i)
+            entry = id(m) in first and self._show_in_legend(legend, m["entry"], i)
+            first.discard(id(m))
+            self.traces.append(dict(type="scatter3d", mode="lines", scene=sid, x=_vals(np.full(len(a), x)), y=_vals(a), z=_vals(v), showlegend=entry, hoverinfo="skip",
+                                    line=dict(color=_rgba("#000000" if over and m["color"] == grey else m["color"]), width=width, dash="solid" if over else DASH.get(m["ls"]) or "solid"),
+                                    opacity=1.0 if over else float(R["alpha"]), **(dict(name=m["entry"], legendgroup=name, legend=legend) if name else {})))
+
+        for m in sorted(marks, key=markers.by_spin):          # the legend has them in this order
+            width = max(1.5, WALL3D * self.pt(m["lw"]))
+            if R["wall_line"]:
+                line(m, m["x"], np.full(2, far), np.array([lo, hi]), width, False)
+            a, v = over(m["x"]) if R["surface_line"] else (np.zeros(0), np.zeros(0))
+            if np.isfinite(v).sum() > 1:
+                line(m, m["x"], a, v, 1.5 * width, True)
+            for e in (m["x"] - m["half"], m["x"] + m["half"]) if R["width_shade"] and m["half"] > 0 else ():
+                a, v = over(e) if x0 <= e <= x1 else (np.zeros(0), np.zeros(0))
+                if np.isfinite(v).sum() > 1:
+                    line(m, e, a, v, max(1.0, 0.6 * width), True)
+        if legend and markers.legend_entries(marks) and self.F["legend"]["mode"] == "panel" and p["legend"]["loc"] == "best":
+            # the names of the levels stand at the top, where so long a legend would lie on them; at the bottom left a 3D view is empty
+            fx, fy, xa, ya = LEGEND_LOC["lower left"]
+            wx0, wx1, wy0, wy1 = ctx["dom"]
+            self.layout[legend].update(x=wx0 + fx * (wx1 - wx0), y=wy0 + fy * (wy1 - wy0), xanchor=xa, yanchor=ya)
+        shown = [m for m in marks if m["html"]]
+        if not shown:
+            return
+        top, size = R["label_pos"] != "bottom", self.pt(R["fontsize"])
+        turned = bool(R["rotation"])
+        up = size * (0.62 * max(len(re.sub("<[^>]+>", "", m["html"])) for m in shown) + 0.5 if turned else 1.25)          # the height of one label, px
+        at = lo + 1e-4 * (hi - lo) if not top else hi - 1e-4 * (hi - lo)          # plotly.js hides an annotation that is not inside the axes
+        notes = []
+        for m, tier in zip(shown, markers.tiers([m["x"] for m in shown], 1.3 * size * (x1 - x0) / max(length, 1.0))):
+            below = top and tier > 0            # labels that would stand on another go down the wall: higher up they ran into the legend
+            step, name = tier - 1 if below else tier, self._mark_entry(m, legend, i)
+            notes.append(dict(text=m["html"], x=m["x"], y=far if top else near, z=math.log10(at) if zlog else at, showarrow=False, textangle=-float(R["rotation"]),
+                              xanchor="left" if below else "center", yanchor="top" if below else "bottom", xshift=self.pt((2 if below else 0) + m["dx"]),
+                              yshift=(-step if below else step) * up + self.pt(m["dy"]), font=dict(size=size, color=_rgba(m["label_color"])), **(dict(name=name) if name else {})))
+        self.layout[sid]["annotations"] = notes
 
     def _panel_title(self, p, dom, text, has_top):
         F = self.F
@@ -1314,7 +1400,7 @@ class _Builder:
         ends = [x for g in groups for k in ("fit_x", "ex_x") if len(g[k]) for x in (g[k][0], g[k][-1])]
         lo_hi = _fill(p["xlim"], [min(ends), max(ends)])
         ctx = dict(r=r, c=c, i=i, p=p, C=C, dom=dom, run=run, kin=kin, groups=groups, yf=yf, unit=unit, ylab=ylab,
-                   xlab=xlab, lo_hi=[float(v) for v in sorted(lo_hi)])
+                   xlab=xlab, lo_hi=[float(v) for v in sorted(lo_hi)], ext=int(ext), legend=None)
         if view in ("surface", "stacked"):
             self._scene(view, ctx)
         elif view == "heatmap":
@@ -1465,6 +1551,7 @@ class _Builder:
         # as many numbers as fit along each axis: the angle axis is the shortest and runs away from the eye
         long = (y1 - y0) * self.ph / (2 * math.tan(math.pi / 8) * math.dist(*(CAMERAS["default"][e].values() for e in ("eye", "center"))))
         few = {a: dict(nticks=max(3, int(long * k * d * f / (n * A["tick"])))) for a, d, f, n in zip("xyz", BOX3D, A["length"], (3.0, 2.4, 1.6))}
+        wide = 0.75 * long * k * BOX3D[0] * A["length"][0]         # the energy axis on the screen, px
         self.layout[sid] = dict(
             domain=dict(x=[x0, x1 - cb_w], y=[y0, y1]),
             xaxis=dict(title=dict(text=ctx["xlab"], font=tfont), tickfont=font, **few["x"],
@@ -1478,7 +1565,7 @@ class _Builder:
             # uirevision: Plotly.react keeps the camera the user turned to, until the figure's camera changes
             dragmode="turntable", uirevision=f"cell {r},{c}",
             aspectmode="manual", aspectratio={a: d * f * k for a, d, f in zip("xyz", BOX3D, A["length"])})
-        legend = self._legend_for(i, p, (x0, x1 - cb_w, y0, y1), y0)     # left of the colour bar
+        legend = ctx["legend"] = self._legend_for(i, p, (x0, x1 - cb_w, y0, y1), y0)     # left of the colour bar
         lg = {"legend": legend} if legend else {}
         def pos(v):
             v = np.asarray(v, float)
@@ -1491,6 +1578,7 @@ class _Builder:
         if view == "surface" and len(groups) < 2:
             self.warnings.append(f"panel ({r},{c}): one {'angle' if X['show'] else 'measured angle'} in this channel "
                                  "(after the angle filter): no surface, only its curve and data")
+        sheet = None
         if view == "surface" and len(groups) >= 2:
             smooth = C.get("between") != "linear"
             E, Z, TH = (smooth_grid if smooth else surface_grid)(groups, *ctx["lo_hi"])
@@ -1502,6 +1590,7 @@ class _Builder:
                 with np.errstate(divide="ignore", invalid="ignore"):
                     dec = np.power(10.0, 5 - np.floor(np.log10(np.abs(np.where(Zs == 0, 1.0, Zs)))))
                 Zs, TH = np.round(Zs * dec) / dec, np.round(TH, 3)
+            sheet = (E, TH, Zs)
             surf = dict(type="surface", scene=sid, x=_vals(E) if smooth else _vals(np.tile(E, (len(Z), 1))), y=_vals(TH), z=_vals(Zs),
                         colorscale=cs, showscale=bar,
                         **({"colorbar": self._colorbar((x1 - cb_w, x1, y0, y1), ("log<sub>10</sub> " if zlog else "") + ctx["ylab"],
@@ -1608,6 +1697,7 @@ class _Builder:
             self.annotations.append(dict(text="<br>".join(lines), x=x0, y=y0 if foot else y1, xref="paper", yref="paper", xanchor="left",
                                          yanchor="bottom" if foot else "top", align="left", showarrow=False, font=dict(size=size, color="#666666")))
         self._z_axis(ctx, sid, zlog, few["z"]["nticks"])
+        self._resonances3d(ctx, sid, sheet, camera, wide)
         ctx["x"] = sid
 
     def _z_axis(self, ctx, sid, zlog, n):
@@ -1765,6 +1855,12 @@ class _Builder:
                 self.traces.append(dict(type="scatter", mode="markers", xaxis=xa, yaxis=ya, x=_vals(dx), y=_vals(dth),
                                         marker=dict(size=self.pt(1.6), color="rgba(255,255,255,0.6)"),
                                         name="measured points", showlegend=False, hoverinfo="skip"))
+        marked = self._marked(p, ctx["run"], ctx["kin"], ctx["lo_hi"], f"panel ({r},{c})", (ctx["run"], ctx["ext"]))
+        if marked:                              # else the band of a wide level widens the axis
+            X.setdefault("range", _range(ctx["lo_hi"], p["xlog"]))
+            place = (x0, x1 - cb_w, y0, y1)
+            legend = self._legend_for(ctx["i"], p, place, y0) if markers.legend_entries(marked) else None
+            self._resonances(dict(x=xa, y=ya), marked, p, ctx["lo_hi"], place, legend, ctx["i"], layer="above")
         self._panel_label(r, c, p, ax=dict(x=xa, y=ya))
         ctx["x"], ctx["y"] = xa, ya
 
@@ -1842,6 +1938,8 @@ class _Builder:
             self.axis(xa)["range"] = xr
         if yr:
             self.axis(ya)["range"] = yr
+        span = sorted(10.0 ** v if p["xlog"] else v for v in xr) if xr else ctx["lo_hi"]
+        self._resonances(dict(x=xa, y=ya), self._marked(p, ctx["run"], kin, span, f"panel ({r},{c})", (ctx["run"], ctx["ext"])), p, span, dom, legend, i)
         sy = y0 - self.slider_dy / self.ph
         bw = min(0.5 * (x1 - x0), (self.buttons_px + 8) / self.pw)      # the slider starts right of the buttons
         anim = dict(mode="immediate", frame=dict(duration=0, redraw=False), transition=dict(duration=0))
@@ -1954,6 +2052,20 @@ def to_json(fig):
 # prototype, so that the images saved from the page (drawn from a copy of the figure) have it too. The page does the
 # same (web/src/plotlyLib.js). If a later plotly.js drops this setting, the title only reads the other way again.
 # The titles also move out by 40%: at Plotly's fixed 30 px they touch numbers such as "10k".
+# the page has the same in web/src/marks.js. A click on a level's colour in the legend hides its lines in 3D by itself; what is no trace follows here
+MARKS_JS = """
+var gd = document.getElementById('{plot_id}');
+gd.on('plotly_restyle', function () {
+  var hidden = {}, upd = {}, F = gd._fullLayout;
+  (gd._fullData || []).forEach(function (t) { if (/^mark /.test(t.legendgroup)) hidden[t.legendgroup] = t.visible === 'legendonly'; });
+  function see(list, path) {
+    (list || []).forEach(function (o, k) { if (o.name in hidden && (o.visible === false) !== hidden[o.name]) upd[path + '[' + k + '].visible'] = !hidden[o.name]; });
+  }
+  see(gd.layout.shapes, 'shapes'); see(gd.layout.annotations, 'annotations');
+  Object.keys(F).filter(function (k) { return /^scene\\d*$/.test(k); }).forEach(function (k) { see((gd.layout[k] || {}).annotations, k + '.annotations'); });
+  if (Object.keys(upd).length) Plotly.relayout(gd, upd);
+});
+"""
 UPRIGHT_JS = """
 var gd = document.getElementById('{plot_id}');
 Object.keys(gd._fullLayout).filter(function (k) { return /^scene\\d*$/.test(k); }).forEach(function (k) {
@@ -2017,6 +2129,7 @@ def to_html(layout, get_run, quantity_override=None, title="figure"):
     page = pio.to_html(go.Figure(fig), include_plotlyjs=True, full_html=True, div_id="azplot-figure",
                        config=dict(CONFIG, toImageButtonOptions=dict(format="svg", filename=title)),
                        auto_play=False, validate=False,
-                       post_script=[UPRIGHT_JS, *_spin_script(meta)] if any(k.startswith("scene") for k in fig["layout"]) else None)
+                       post_script=([UPRIGHT_JS, *_spin_script(meta)] if any(k.startswith("scene") for k in fig["layout"]) else [])
+                       + [MARKS_JS] * any(str(t.get("legendgroup", "")).startswith("mark ") for t in fig["data"]))
     page = page.replace("<head>", f"<head><title>{html.escape(title)}</title>", 1)
     return page.encode("utf-8"), meta

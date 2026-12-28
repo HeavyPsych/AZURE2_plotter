@@ -1,13 +1,12 @@
 // Everything about one panel: y quantity and units, energy frames, limits, labels, resonances, residual, series.
 import { useEffect, useState } from "react";
-import { getJSON } from "./api.js";
 import {
   angleText, angularSeries, diffAngle, extrapSeries, FRAME_LABELS, insideAngles, MANY_SETS, sameKey, segmentTies,
   sortSeries, testAngle,
 } from "./layout.js";
-import { jpiText, keepLevels } from "./levels.js";
+import ResonanceMarkers from "./ResonanceMarkers.jsx";
 import SeriesEditor from "./SeriesEditor.jsx";
-import { Btn, Cap, Check, Color, Num, Range, Row, Section, Sel, Text, fmt, times } from "./ui.jsx";
+import { Btn, Cap, Check, Color, Num, Range, Row, Section, Sel, Text, fmt } from "./ui.jsx";
 import { anglesOf, cameraAt, cameraAtSize, roundCamera, sizeOf, useViews } from "./view3d.js";
 
 const FRAME_OPTS = ["Ex", "Ecm", "Elab"].map((k) => [k, FRAME_LABELS[k]]);
@@ -383,81 +382,6 @@ function AtOneEnergy({ p, meta, runs, segs, loadSegs, onChange }) {
   );
 }
 
-function Resonances({ p, set, meta, runs, layoutRuns }) {
-  const R = p.resonances;
-  const runId = R.run || p.series[0]?.run || null;
-  const [levels, setLevels] = useState(null);
-  const [err, setErr] = useState(null);
-  const known = runs.some((r) => r.id === runId);
-  useEffect(() => {
-    setLevels(null);
-    setErr(null);
-    if (!runId || !known) return undefined;
-    let live = true;
-    getJSON(`/api/runs/${runId}/levels?observed=0`).then((r) => { if (live) setLevels(r.levels || []); }).catch((e) => { if (live) setErr(e); });
-    return () => { live = false; };           // a late answer of the run chosen before is not this run's
-  }, [runId, known]);
-  const setR = (k, v) => set("resonances", { ...R, [k]: v });
-  const chosen = Array.isArray(R.levels) ? R.levels : null;
-  // the chosen levels stay the same levels when the deck gains or loses one
-  useEffect(() => {
-    if (!levels || !chosen) return;
-    const k = keepLevels({ levels: chosen, keys: R.level_keys }, levels);
-    if (k.levels !== chosen || k.keys !== (R.level_keys || null)) set("resonances", { ...R, levels: k.levels, level_keys: k.keys });
-  }, [levels, chosen]); // eslint-disable-line react-hooks/exhaustive-deps
-  const runOpts = [[null, "same as first series"], ...Object.keys({ ...layoutRuns, ...Object.fromEntries(runs.map((r) => [r.id, 1])) })
-    .map((id) => [id, runs.find((r) => r.id === id)?.label || layoutRuns[id]?.label || id])];
-  return (
-    <>
-      <Row label="Show levels"><Check value={R.show} onChange={(v) => setR("show", v)} /></Row>
-      {R.show && (
-        <>
-          <Row label="From run"><Sel value={R.run} options={runOpts} onChange={(v) => setR("run", v)} /></Row>
-          <Row label="Which">
-            <Sel value={chosen ? "list" : "in_range"} options={[["in_range", "all inside the x range"], ["list", "chosen below"]]}
-              onChange={(v) => setR("levels", v === "list" ? (levels || []).map((l) => l.index) : "in_range")} />
-          </Row>
-          {chosen && (
-            <div className="levellist">
-              {!levels && !err && <span className="dim">loading levels…</span>}
-              {err && <span className="bad">{String(err.message)}</span>}
-              {levels && (
-                <>
-                  <span className="mini">
-                    <button className="link" onClick={() => setR("levels", levels.map((l) => l.index))}>all</button>
-                    <button className="link" onClick={() => setR("levels", [])}>none</button>
-                  </span>
-                  {levels.map((l) => (
-                    <Check key={l.index} value={chosen.includes(l.index)}
-                      label={`${jpiText(l)}  E_x = ${l.E.toFixed(3)} MeV  (Γ ${fmt(times(l.total_width, 1e3), 3)} keV)`}
-                      onChange={(v) => setR("levels", v ? [...chosen, l.index] : chosen.filter((x) => x !== l.index))} />
-                  ))}
-                </>
-              )}
-            </div>
-          )}
-          <Row label="Line colour"><Color value={R.color} allowAuto={false} palette={["#666666", "black", ...meta.palette.slice(0, 4)]} onChange={(v) => setR("color", v)} /></Row>
-          <Row label="Line">
-            <Cap label="style"><Sel value={R.ls} options={[["--", "dashed"], [":", "dotted"], ["-.", "dash-dot"], ["-", "solid"]]} onChange={(v) => setR("ls", v)} /></Cap>
-            <Cap label="width (pt)"><Num value={R.lw} step={0.25} min={0} onChange={(v) => setR("lw", v)} width={55} /></Cap>
-            <Cap label="opacity (0 to 1)"><Num value={R.alpha} step={0.05} min={0} max={1} onChange={(v) => setR("alpha", v)} width={55} /></Cap></Row>
-          <Row label="Label"><Sel value={R.label} options={[["jpi", "Jπ"], ["jpi+E", "Jπ and E_x"], ["none", "none"]]} onChange={(v) => setR("label", v)} /></Row>
-          {R.label !== "none" && (
-            <Row label="Label place">
-              <Cap label="position"><Sel value={R.label_pos} options={[["top", "top"], ["bottom", "bottom"]]} onChange={(v) => setR("label_pos", v)} /></Cap>
-              <Cap label="direction"><Sel value={R.rotation} options={[[90, "vertical"], [0, "horizontal"]]} onChange={(v) => setR("rotation", v)} /></Cap>
-              <Cap label="font size (pt)"><Num value={R.fontsize} step={1} min={4} onChange={(v) => setR("fontsize", v)} width={50} /></Cap>
-            </Row>
-          )}
-          <Row label="Width shading" title="band E_R ± Γ_tot/2">
-            <Cap label="show"><Check value={R.width_shade} onChange={(v) => setR("width_shade", v)} /></Cap>
-            {R.width_shade && <Cap label="opacity (0 to 1)"><Num value={R.shade_alpha} step={0.05} min={0} max={1} onChange={(v) => setR("shade_alpha", v)} width={55} /></Cap>}</Row>
-        </>
-      )}
-    </>
-  );
-}
-
 export default function PanelEditor({ p, index, meta, runs, segs, loadSegs, layoutRuns, renderer, view3d, dataShown, extrapMode, extrapShown, onExtrapShow, onExtrapRange, onExtrapSeries, onFlatten,
   onChange, onAddSeries, onClear, onDelete }) {
   const set = (k, v) => onChange({ ...p, [k]: v });
@@ -584,7 +508,7 @@ export default function PanelEditor({ p, index, meta, runs, segs, loadSegs, layo
       </Section>
       {!angle && (
         <Section title="Resonance markers" open={p.resonances.show}>
-          <Resonances p={p} set={set} meta={meta} runs={runs} layoutRuns={layoutRuns} />
+          <ResonanceMarkers p={p} set={set} meta={meta} runs={runs} layoutRuns={layoutRuns} />
         </Section>
       )}
       <Section title="Residual strip" open={p.residual.show}>

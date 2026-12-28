@@ -75,6 +75,21 @@ Limits:
 - The S-factor of an elastic channel such as (p,p₀) grows by orders of magnitude at low energy. Use the log scale or limit the energy.
 - Large values have their power of ten in the axis title, for example "S-factor (10⁶ MeV b/sr)".
 
+### Mark the resonances
+
+**Resonance markers** in the panel editor, with **Show levels**, work in every view of a channel:
+
+- **3D surface and 3D stacked curves:** a line goes up the wall behind the box, with J^π at its end, and on over the surface (or from curve to curve) at the same
+  energy. So you see which ridge belongs to which level. The wall is the one behind the box as the camera is saved; it does not follow a turn by hand.
+- **Heat map and slider:** upright lines, as in a 2D panel. On the heat map they lie over the colours: choose white or another colour that shows.
+- **Colours by J^π, labels, single levels and the choice of levels** are those of a 2D panel ([all settings](user-guide.md#axes)). In 3D the lines are drawn wider. Over the surface they are
+  always unbroken, and black instead of the usual grey, which does not show there.
+- **Line goes** (in 3D): the part up the wall and the part over the surface each have a switch.
+- **A click on a J^π in the legend** hides its lines and its labels, in every view and in the saved HTML. In 3D the legend then stands at the bottom
+  left, unless you choose its place under **Panel legend**.
+- **Width lines** (in 3D, instead of the shading) are two thin lines over the surface at E_R ± Γ_tot/2. One outside the energies of the panel is left out.
+- **Hidden behind the data?** Switch the data points off, or make them smaller, under **Channel**.
+
 ### Between the angles
 
 **Between the angles, the surface is an interpolation, not an R-matrix calculation.** The figure says so. Untick **note on the figure** to

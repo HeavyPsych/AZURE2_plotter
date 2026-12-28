@@ -65,7 +65,7 @@ with the parameters that come with it. They are not a new fit. The MCMC picture 
 | **Runs** | A list of your AZURE2 runs, each with its level scheme |
 | **Figure** | Cross sections, S-factors and [angular distributions](docs/user-guide.md#angular-distributions) with data, fits and extrapolations, also [at an energy between the measured ones](docs/user-guide.md#angular-distributions), in any grid of panels, as PDF, PNG or SVG. The [fits of several runs](docs/user-guide.md#fits-of-several-runs) to the same data go into the whole grid at once |
 | **Figure**, [Plotly view](docs/plotly-view.md) | The same figure made interactive, plus 3D surfaces, heat maps and an angle slider, as HTML, PDF, PNG or SVG |
-| **Results** | χ² per channel and data set, norms, level parameters with their Wigner factors, [published levels](docs/user-guide.md#results) beside yours, fit progress, a comparison of two runs, and a one-page report as PDF |
+| **Results** | χ² per channel and data set, norms, level parameters with their Wigner factors, [published levels](docs/user-guide.md#results) beside yours, fit progress, a comparison of two runs, and a report of the fit as PDF |
 | **Spectrum** | The level scheme of the compound nucleus with its outgoing channels, as PDF, SVG, PNG, JPG or CSV |
 | **MCMC** | The chain of an AZURE2 MCMC run: convergence, traces, likelihoods, posteriors, correlations, and comparisons with other chains or with the normal fit |
 | **LaTeX** | Tables of partial widths, of reduced widths with Wigner factors, of levels beside published ones, and of data sets, as `.tex` with a PDF preview |

@@ -300,7 +300,7 @@ export default function ResultsTab({ runs, levelAt, onSpectrum }) {
             <button key={k} className={view === k ? "on" : ""} onClick={() => setView(k)}>{l}</button>
           ))}
         </span>
-        <Btn onClick={save} busy={report.busy} title="χ² by channel, the data sets that add most to it, levels above the Wigner limit, norms and what to check, on one page">Report (PDF)</Btn>
+        <Btn onClick={save} busy={report.busy} title="The fit on a few A4 pages: what to check, χ² by channel and energy, the worst data sets with their fit, all levels and norms. The first page stands alone.">Report (PDF)</Btn>
       </div>
       <ErrorBox error={report.err} onClose={() => setReport({})} />
       {/* keyed by run: switching run starts each view fresh (no stale table or error from the last run) */}

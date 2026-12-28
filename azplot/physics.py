@@ -176,6 +176,15 @@ def nuclide_tex(z, a):
     return rf"^{{{a}}}\mathrm{{{sym}}}"
 
 
+def width_text(mev):
+    """0.0395 -> '39.5 keV'"""
+    if not mev:
+        return "0"
+    f, u = (1, "MeV") if mev >= 1 else (1e3, "keV") if mev >= 1e-3 else (1e6, "eV")
+    v = mev * f
+    return (f"{v:.0f}" if v >= 100 else f"{v:.3g}") + f" {u}"
+
+
 def jpi_tex(J, pi):
     twoj = int(round(2 * J))
     j = f"{twoj // 2}" if twoj % 2 == 0 else f"{twoj}/2"

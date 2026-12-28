@@ -18,13 +18,14 @@ import numpy as np  # noqa: E402
 from matplotlib import cbook, transforms  # noqa: E402
 from matplotlib.colors import to_rgba  # noqa: E402
 from matplotlib.font_manager import FontProperties  # noqa: E402
+from matplotlib.lines import Line2D  # noqa: E402
 from matplotlib.mathtext import MathTextParser  # noqa: E402
 from matplotlib.patches import BoxStyle  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
 from matplotlib.ticker import ScalarFormatter  # noqa: E402
 
-from . import angular, outputs, physics, style  # noqa: E402
-from .run import ONE_ENERGY, find_levels, is_distribution, level_name  # noqa: E402
+from . import angular, markers, outputs, physics, style  # noqa: E402
+from .run import ONE_ENERGY, is_distribution  # noqa: E402
 from .tex import tex_source  # noqa: E402
 
 RENDER_LOCK = threading.Lock()
@@ -75,7 +76,13 @@ DEFAULT_PANEL = {
     "resonances": {"show": False, "run": None, "levels": "in_range", "color": "#666666", "ls": "--",
                    "lw": 1.0, "alpha": 0.8, "label": "jpi", "label_pos": "top", "rotation": 90,
                    "level_keys": {},      # {"<number>": {"J", "pi", "E"}} of the chosen levels, for when the deck changes
-                   "fontsize": 12, "width_shade": False, "shade_alpha": 0.15},
+                   "fontsize": 12, "width_shade": False, "shade_alpha": 0.15,
+                   # what a colour stands for: one | jpi | parity. colors: {"1-": "#..."} (or "+", "-") instead of the usual one; in_legend: an entry for each
+                   "color_by": "one", "colors": {}, "in_legend": True,
+                   "jpi": None, "max_width": None, "decays": False,       # with in_range: only these J^pi, not wider (keV), decaying into the panel's channel
+                   "label_decimals": 2, "label_color": None,              # label: jpi, E, G joined by "+", or none; color None: that of the line
+                   "level_opts": {},      # {"<number>": {"color", "ls", "lw", "label", "no_label", "dx", "dy"}}: one level alone; dx, dy in pt
+                   "wall_line": True, "surface_line": True},              # 3D views
     "residual": {"show": False, "kind": "pull", "height_ratio": 0.3, "ylim": None, "ylabel": "auto"},
     # AZURE2's extrapolated curves (.extrap) at the angles of this panel's segments, or of its channel view.
     # fit False: they replace the fit curve. color None: the colour of the fit (or the angle) they continue
@@ -1123,7 +1130,9 @@ def build_figure(layout, get_run, quantity_override=None):
                 warnings.append(f"panel ({r},{c}): no parameters.out levels for resonance markers")
             else:
                 ax.set_xlim(*ax.get_xlim())
-                _draw_resonances(fig, ax, levels, kin, p["x_bottom"], dict(R, levels=marked_levels(R, levels, warnings, f"panel ({r},{c})")))
+                marks = markers.marks(R, levels, kin, p["x_bottom"], ax.get_xlim(), warnings, f"panel ({r},{c})", marker_exits(p, get_run, rrun))
+                _draw_resonances(fig, ax, marks, R, warnings, f"panel ({r},{c})")
+                handles += [(Line2D([], [], color=m["color"], linestyle=m["ls"], linewidth=m["lw"], alpha=R["alpha"]), m["group"]) for m in markers.legend_entries(marks)]
 
         # top axis
         top = p["x_top"]
@@ -1224,60 +1233,55 @@ def _unique(items):
     return out
 
 
-def marked_levels(R, levels, warnings, where):
-    """The numbers of the levels that the resonance markers name, as they are now (scheme.same_levels does the same for the level scheme)"""
-    if not isinstance(R["levels"], list) or not R.get("level_keys"):
-        return R["levels"]
-    keys = {i: k for i, k in R["level_keys"].items() if int(i) in R["levels"]}
-    to = find_levels(keys, levels)
-    lost = [level_name(k) for i, k in keys.items() if to.get(int(i)) is None]
-    if lost:
-        warnings.append(f"{where}: no longer in this run, so without a marker: {', '.join(lost)}")
-    return [i for i in (to.get(i, i) for i in R["levels"]) if i is not None]
+def marker_exits(p, get_run, run, channel=None):
+    """The pairs of run that are an exit channel of this panel, when its markers ask for them ("decays"), or None.
+    channel: (run, exit pair) of a channel view"""
+    if not p["resonances"]["decays"]:
+        return None
+    found = [channel] if channel else []
+    for s in () if channel else p["series"]:
+        r, ext = get_run(s["run"]), s.get("exit")
+        if r is None:
+            continue
+        if s["kind"] in ("extrap", "band") and s.get("test") is not None:
+            ext = next((t["exit"] for t in r.extrap_blocks() if t["index"] == s["test"]), None)
+        elif s["kind"] not in ANGULAR:
+            order = resolve_segment(r, s)
+            ext = r.segments()[0][order - 1]["exit"] if order else None
+        if ext is not None:
+            found.append((r, ext))
+    out = set()
+    for r, ext in found:
+        if ext == -1:                          # total capture: every gamma
+            out |= {k for k in run.deck.pairs if run.pair_info(k).get("gamma")}
+        elif r.output_dir == run.output_dir:
+            out.add(ext)
+        else:                                  # another deck may number its pairs in another way
+            out |= {k for k in run.deck.pairs if _same_pair(r.pair_info(ext), run.pair_info(k))}
+    return out
 
 
-def _draw_resonances(fig, ax, levels, kin, frame, R):
+def _draw_resonances(fig, ax, marks, R, warnings, where):
     x0, x1 = sorted(ax.get_xlim())
-    chosen = []
-    for lev in levels:
-        x = kin.from_ecm(frame, lev["E"] - kin.threshold)
-        if R["levels"] == "in_range":
-            if x0 <= x <= x1:
-                chosen.append((x, lev))
-        elif isinstance(R["levels"], list) and lev["index"] in R["levels"] and x0 <= x <= x1:
-            chosen.append((x, lev))
-    chosen.sort(key=lambda t: t[0])
     blend = transforms.blended_transform_factory(ax.transData, ax.transAxes)
     top = R["label_pos"] != "bottom"
     rot = R["rotation"]
+    for m in marks:
+        if R["width_shade"] and m["half"] > 0:
+            ax.axvspan(m["x"] - m["half"], m["x"] + m["half"], color=m["color"], alpha=R["shade_alpha"], lw=0, zorder=0.5)
+        ax.axvline(m["x"], color=m["color"], linestyle=m["ls"], linewidth=m["lw"], alpha=R["alpha"], zorder=1)
     # stagger labels whose lines are closer than ~1.4 label heights (in axes-width fraction)
+    named = [m for m in marks if m["text"]]
     if ax.get_xscale() == "log" and x0 > 0:
-        frac = [(np.log(x) - np.log(x0)) / (np.log(x1) - np.log(x0)) for x, _ in chosen]
+        frac = [(np.log(m["x"]) - np.log(x0)) / (np.log(x1) - np.log(x0)) for m in named]
     else:
-        frac = [(x - x0) / (x1 - x0) for x, _ in chosen]
+        frac = [(m["x"] - x0) / (x1 - x0) for m in named]
     width_in = max(1e-3, ax.get_position().width * fig.get_figwidth())
-    min_frac = R["fontsize"] * 1.4 / 72.0 / width_in
-    tiers, last = [], {}
-    for f in frac:
-        t = 0
-        while t in last and f - last[t] < min_frac:
-            t += 1
-        last[t] = f
-        tiers.append(t)
-    for (x, lev), tier in zip(chosen, tiers):
-        if R["width_shade"] and lev.get("total_width", 0) > 0:      # not for a width that is nan
-            w = lev["total_width"] * kin.width_scale(frame)
-            ax.axvspan(x - w / 2, x + w / 2, color=R["color"], alpha=R["shade_alpha"], lw=0, zorder=0.5)
-        ax.axvline(x, color=R["color"], linestyle=R["ls"], linewidth=R["lw"], alpha=R["alpha"], zorder=1)
-        if R["label"] == "none":
-            continue
-        text = physics.jpi_tex(lev["J"], lev["pi"])
-        if R["label"] == "jpi+E":
-            text += f" {lev['E']:.2f}"
+    for m, tier in zip(named, markers.tiers(frac, R["fontsize"] * 1.4 / 72.0 / width_in)):
         step = 0.12 * tier
         y = (0.98 - step) if top else (0.02 + step)
-        tr = transforms.offset_copy(blend, fig=fig, x=2 if rot else 0, y=0, units="points")
-        t = ax.text(x, y, text, transform=tr, rotation=rot, fontsize=R["fontsize"], color=R["color"],
+        tr = transforms.offset_copy(blend, fig=fig, x=(2 if rot else 0) + m["dx"], y=m["dy"], units="points")
+        t = ax.text(m["x"], y, _tex(m["text"], warnings, f"{where} label of a level"), transform=tr, rotation=rot, fontsize=R["fontsize"], color=m["label_color"],
                     ha="left" if rot else "center", va="top" if top else "bottom", zorder=5, clip_on=False)
         t.set_in_layout(False)
 

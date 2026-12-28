@@ -37,7 +37,7 @@ import mcmc_api
 # server when they differ, and the page says so.
 CODE = codehash.code_hash()
 
-from azplot import angular, chain_fig, chain_look, chain_stats, latex, outputs, physics, plotly_fig, published, render, report, scheme, style
+from azplot import angular, chain_fig, chain_look, chain_stats, latex, markers, outputs, physics, plotly_fig, published, render, report, scheme, style
 from azplot.azr import find_decks_for_output
 from azplot.export import BOTH, export_layout, figure_files, layout_file
 from azplot.run import Run, pair_levels
@@ -183,7 +183,7 @@ def meta():
                 linestyles=style.LINESTYLES, frames=list(physics.FRAMES),
                 defaults=dict(figure=render.DEFAULT_FIGURE, panel=render.DEFAULT_PANEL,
                               series=render.DEFAULT_SERIES, scheme=scheme.DEFAULT, mcmc=chain_fig.DEFAULT),
-                mcmc_look=chain_look.for_page(),
+                mcmc_look=chain_look.for_page(), marks=dict(natural=markers.NATURAL, unnatural=markers.UNNATURAL, parity=markers.PARITY),
                 xs_units=list(render.XS_UNITS), s_units=list(render.S_UNITS),
                 width_units=list(latex.WIDTH_UNITS), plotly_version=plotly.__version__,
                 views=render.VIEWS,
@@ -405,7 +405,7 @@ def _finite(v):
 
 @app.get("/api/runs/{run_id}/report")
 def run_report(run_id: str, format: str = "pdf"):
-    """The fit on one page (azplot/report.py)"""
+    """The fit on a few pages (azplot/report.py); as PNG its first one"""
     if format not in ("pdf", "png"):
         raise HTTPException(400, "The report is a PDF or a PNG")
     spec, r = registry_run(run_id)

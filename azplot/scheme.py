@@ -111,13 +111,7 @@ def normalize(scheme):
 
 
 # ---------------------------------------------------------------- what to draw
-def width_text(mev):
-    """0.0395 -> '39.5 keV'"""
-    if not mev:
-        return "0"
-    f, u = (1, "MeV") if mev >= 1 else (1e3, "keV") if mev >= 1e-3 else (1e6, "eV")
-    v = mev * f
-    return (f"{v:.0f}" if v >= 100 else f"{v:.3g}") + f" {u}"
+width_text = physics.width_text
 
 
 def width_in(level, keys):

@@ -44,11 +44,18 @@ share does not contain your user name. A file you download from the page has the
              "pad": null,         // × font size; null: matplotlib's default (4 pt)
              "facecolor": "#ffffff", "alpha": 0.8, "edgecolor": "#000000", "lw": 0.0},  // alpha: fill only
     "legend": {"show": true, "loc": "best", "ncol": 1},
-    "resonances": {"show": false, "run": null, "levels": "in_range",   // or a list of level indices
+    "resonances": {"show": false, "run": null, "levels": "in_range",   // or a list of level indices; every view has them. run null: that of the first series, or of the channel
                    "level_keys": null,                                 // {"3": {"J", "pi", "E"}}: what each index was when it was chosen
+                   "jpi": null, "max_width": null, "decays": false,    // with in_range: only these ("1-", "3/2+"), not wider than (keV), decaying into this channel
+                   "color_by": "one|jpi|parity",                       // one: "color"
+                   "colors": {}, "in_legend": true,                    // {"1-": "#0072B2"} or {"+": ...}: instead of the usual colour
                    "color": "#666666", "ls": "--", "lw": 1.0, "alpha": 0.8,
-                   "label": "jpi|jpi+E|none", "label_pos": "top|bottom", "rotation": 90, "fontsize": 12,
-                   "width_shade": false, "shade_alpha": 0.15},
+                   "label": "jpi", "label_decimals": 2,                // jpi, E and G (the width) joined by "+", or "none"
+                   "label_color": null,                                // null: that of the line
+                   "label_pos": "top|bottom", "rotation": 90, "fontsize": 12,
+                   "level_opts": {},                                   // {"3": {"color", "ls", "lw", "label", "no_label", "dx", "dy"}}: one level; dx, dy in pt
+                   "wall_line": true, "surface_line": true,            // 3D views: up the wall, over the surface
+                   "width_shade": false, "shade_alpha": 0.15},         // 3D views: two lines at E_R +- Gamma/2 instead
     "residual": {"show": false, "kind": "pull|ratio", "height_ratio": 0.3, "ylim": null, "ylabel": "auto"},
     "extrap": {"show": false, "fit": true,                    // .extrap curves; fit false: they replace the fit curve
                "label": "extrapolation", "color": null, "ls": "--", "lw": 2.0,    // null: the colour of the fit

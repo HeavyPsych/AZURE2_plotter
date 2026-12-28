@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { postJSON } from "./api.js";
 import { askDelay, turningPanels, withoutSpin } from "./layout.js";
+import { followLegend } from "./marks.js";
 import { CONFIG, axisKey, axisRange, loadPlotly, topTicks, uprightTitles } from "./plotlyLib.js";
 import { spinScenes } from "./spin.js";
 import { roundCamera } from "./view3d.js";
@@ -285,6 +286,8 @@ export default function PlotlyPreview({ layout, stamp, quantityOverride, selecte
       setSize({ ...g._fullLayout._size });
       g.removeAllListeners?.("plotly_relayout");
       g.removeAllListeners?.("plotly_relayouting");
+      g.removeAllListeners?.("plotly_restyle");
+      g.on("plotly_restyle", () => followLegend(lib, g));             // a click on an entry of the legend
       // fired while a 3D view is being turned or zoomed, wherever the mouse is released
       g.on("plotly_relayouting", (ev) => {
         if (Object.keys(ev || {}).some((k) => /^scene\d*\.camera/.test(k))) sawTurn();
@@ -299,6 +302,7 @@ export default function PlotlyPreview({ layout, stamp, quantityOverride, selecte
           setZoomed(Object.entries(now).some(([k, v]) => differs(v.x, initial.current[k]?.x) || differs(v.y, initial.current[k]?.y)));
         }
       });
+      await followLegend(lib, g);             // entries that a click hid stay hidden through a redraw
       if (again && Object.keys(again.ranges).length) await lib.relayout(g, again.ranges);
       for (const [names, how] of again?.steps || []) await lib.animate(g, names, { ...how, mode: "immediate", transition: { duration: 0 }, frame: { duration: 0, redraw: true } });
     }).catch((e) => { if (!cancelled) { failed.current = res.body; setError(e); } });
