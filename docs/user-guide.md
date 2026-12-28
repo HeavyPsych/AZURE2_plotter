@@ -110,15 +110,20 @@ Good to know:
 - Choose cross section or S-factor, and the unit.
 - Choose the energy on the bottom and top axes: E_x, E_cm or E_lab.
 - Set limits, a log scale and your own axis titles.
-- Add resonance markers (dashed lines with Jπ, with optional Γ_tot shading) and a residual strip. The markers also work in the
-  [3D views, the heat map and the slider](plotly-view.md#mark-the-resonances). You can set:
-  - **Which levels:** all in the range, or the ones you tick. Of all in the range you can leave out those wider than a value in keV (background levels),
-    those that do not decay into the channel of the panel, and single J^π.
-  - **Colour by:** one colour, J^π or parity, with an entry in the legend for each. A J^π has the same colour in every figure and every run, and you can change
-    it. 0⁺, 1⁻, 2⁺, 3⁻ and 4⁺ have the five colours that are easiest to tell apart; with more than about five, keep the labels on.
-  - **Label:** any of J^π, E_x (with its decimals) and Γ, in the colour of the line or in one of its own.
-  - **Single levels:** **Style** beside a level gives it its own colour, line and label (LaTeX works), hides its label, or moves it by some points, for
-    example where labels crowd. **Style\*** marks a level that has settings of its own. They stay with the level when the deck gains or loses one.
+- Add a residual strip, or mark the resonances (see below).
+
+### Resonance markers
+
+**Resonance markers → Show levels** in the panel editor marks the levels of the run: dashed lines with J^π, and Γ_tot as a shaded band if you like. They also
+work in the [3D views, the heat map and the slider](plotly-view.md#mark-the-resonances). You can set:
+
+- **Which levels:** all in the range, or the ones you tick. Of all in the range you can leave out those wider than a value in keV (background levels),
+  those that do not decay into the channel of the panel, and single J^π.
+- **Colour by:** one colour, J^π or parity, with an entry in the legend for each. A J^π has the same colour in every figure and every run, and you can change
+  it. 0⁺, 1⁻, 2⁺, 3⁻ and 4⁺ have the five colours that are easiest to tell apart; with more than about five, keep the labels on.
+- **Label:** any of J^π, E_x (with its decimals) and Γ, in the colour of the line or in one of its own.
+- **Single levels:** **Style** beside a level gives it its own colour, line and label (LaTeX works), hides its label, or moves it by some points, for
+  example where labels crowd. **Style\*** marks a level that has settings of its own. They stay with the level when the deck gains or loses one.
 
 ### Angular distributions
 

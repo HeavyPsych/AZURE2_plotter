@@ -54,6 +54,16 @@ the widths of the levels to a text file, without their sum and without Wigner fa
       <br><b>MCMC posteriors</b><br>Whether the chain has converged, traces, posteriors and correlations.
     </td>
   </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/user-guide.md#resonance-markers"><img src="docs/images/resonances.png" alt="An excitation function of carbon-12 plus proton with three resonances marked, each spin and parity in its own colour, with energy and width"></a>
+      <br><b>Resonance markers</b><br>Your levels on the data, coloured by spin and parity, in 2D and in 3D.
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/user-guide.md#results"><img src="docs/images/report.png" alt="The first page of a fit report: chi-squared, a list of things to check, the channels, and where the fit misses the data"></a>
+      <br><b>A report of the fit</b><br>What to check, where the fit misses and which data sets pull it, as PDF.
+    </td>
+  </tr>
 </table>
 
 <sub>The pictures show <sup>12</sup>C + p, the [<sup>13</sup>N test case of AZURE2](https://github.com/AZURE2DEV/AZURE2/tree/main/tests/13N), calculated
@@ -63,9 +73,9 @@ with the parameters that come with it. They are not a new fit. The MCMC picture 
 |---|---|
 | **About** | The way in: what each tab does, the steps to a first figure, why the app was made, how to help, and the BibTeX entry of the AZURE2 paper |
 | **Runs** | A list of your AZURE2 runs, each with its level scheme |
-| **Figure** | Cross sections, S-factors and [angular distributions](docs/user-guide.md#angular-distributions) with data, fits and extrapolations, also [at an energy between the measured ones](docs/user-guide.md#angular-distributions), in any grid of panels, as PDF, PNG or SVG. The [fits of several runs](docs/user-guide.md#fits-of-several-runs) to the same data go into the whole grid at once |
-| **Figure**, [Plotly view](docs/plotly-view.md) | The same figure made interactive, plus 3D surfaces, heat maps and an angle slider, as HTML, PDF, PNG or SVG |
-| **Results** | χ² per channel and data set, norms, level parameters with their Wigner factors, [published levels](docs/user-guide.md#results) beside yours, fit progress, a comparison of two runs, and a report of the fit as PDF |
+| **Figure** | Cross sections, S-factors and [angular distributions](docs/user-guide.md#angular-distributions) with data, fits and extrapolations, also [at an energy between the measured ones](docs/user-guide.md#angular-distributions), in any grid of panels, as PDF, PNG or SVG. The [fits of several runs](docs/user-guide.md#fits-of-several-runs) to the same data go into the whole grid at once. [Resonance markers](docs/user-guide.md#resonance-markers) show your levels, coloured by J<sup>π</sup> if you like |
+| **Figure**, [Plotly view](docs/plotly-view.md) | The same figure made interactive, plus 3D surfaces, heat maps and an angle slider, all with [resonance markers](docs/plotly-view.md#mark-the-resonances), as HTML, PDF, PNG or SVG |
+| **Results** | χ² per channel and data set, norms, level parameters with their Wigner factors, [published levels](docs/user-guide.md#results) beside yours, fit progress, a comparison of two runs, and [a report of the fit](docs/user-guide.md#results) as PDF: what to check, where the fit misses, and the data sets that add most to χ² |
 | **Spectrum** | The level scheme of the compound nucleus with its outgoing channels, as PDF, SVG, PNG, JPG or CSV |
 | **MCMC** | The chain of an AZURE2 MCMC run: convergence, traces, likelihoods, posteriors, correlations, and comparisons with other chains or with the normal fit |
 | **LaTeX** | Tables of partial widths, of reduced widths with Wigner factors, of levels beside published ones, and of data sets, as `.tex` with a PDF preview |
