@@ -3,6 +3,22 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **Parts of the 3D surface were cut away, and peaks in it were cut down** (2026-12-28, seen by the user).
+  - Symptom: a white strip across the p₀ surface of p + ¹¹B at 20.0 to 20.1 MeV and a hole at 18.5 MeV; in ¹⁶O holes at the edges, peaks a third too
+    low, and between two far angles values several times too high. The curves drawn on the surface were right. No warning.
+  - Cause: (a) an angle was left out wherever two of its points were more than 4 times its usual step apart. One measures many points on a resonance and
+    few beside it, so ordinary steps were taken for gaps, and at the edge the whole surface ended at the next angle, 50° away. (b) The other limit, 1%
+    of the energy range, was that of the part shown, so zooming in cut more. (c) An angle without a point on a peak pulled the surface down to a straight
+    line, and two data sets at nearly the same angle were averaged, also if one of them had no point there. (d) 300 energies, whatever the points were.
+  - Fix: a gap is more than a tenth of the energy range of the channel (`GAP`); an angle is left out only where finer ones close by, on either side, show
+    that it misses a peak (`_trusted`); of nearly equal angles the one with the closer points counts most; the energies follow the points.
+  - Trap on the way: leaving out every angle with sparse points that lies between two others made it worse (¹⁶O: 40 times too high at 8.65 MeV),
+    because the next angles were 140° apart.
+  - Checked: 9 tests, 6 of which fail for the old version (3 are for mistakes made on the way), and all channels of nine runs, before and now. Points of the curves that are more than 3% of their
+    peak away from the surface, ¹⁶O: 1050 -> 185 of 15059 for the fit, 820 -> 130 of 44268 with extrapolated curves. All together:
+    1945 -> 379 of 222858.
+  - Left: steps at the edge where a data set begins or ends, because nothing is known beyond. In ¹⁶O data sets with their own energy resolution
+    have different curves at nearly the same angle, and one surface cannot follow both.
 - **The reaction behind the About tab was not smooth** (2026-12-28, seen by the user).
   - Symptom: "quite clunky". The two nuclei almost stopped before they touched and then snapped together, the discs trembled, and the whole page
     stood still when the rays came. Every still picture of it was right.

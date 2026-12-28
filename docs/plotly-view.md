@@ -96,6 +96,9 @@ AZURE2 writes the fit only at the energies of the data. A surface over all energ
 channel, with **Extrapolation (.extrap)** ticked. Without them, energies where fewer than two angles were measured stay empty,
 and a warning says so.
 
+At the edge the surface can have steps: a data set begins or ends there, and nothing is known beyond it. An angle is also left out where it has
+no point for more than a tenth of the energy range, and where the angles beside it show a peak that it has no point on.
+
 Data at 90° in the lab and at 90° c.m. are two angles, each with its own curve and slider step. Angular distributions (one energy, many
 angles) are left out of these views, with a note: [draw them against angle](user-guide.md#angular-distributions).
 

@@ -59,6 +59,8 @@ CONFIG = dict(displaylogo=False, responsive=False, scrollZoom="gl3d", doubleClic
               modeBarButtonsToAdd=["toggleSpikelines"], modeBarButtonsToRemove=["autoScale2d"],
               toImageButtonOptions=dict(format="svg", filename="figure"))
 SURFACE_POINTS = 300       # energy grid of the surface and heat-map views
+GAP = 0.1                  # a surface is empty where an angle has no point for more than this part of the energy range of its channel,
+                           # unless its points are that far apart everywhere
 SURFACE_ANGLES = 61        # their angle grid, when they are smooth between the angles
 THETA = "θ<sub>c.m.</sub> (deg)"
 
@@ -411,42 +413,69 @@ def _cat(g, key):
     return np.concatenate([np.zeros(0)] + [d[key] for d in g["data"]])
 
 
-def surface_grid(groups, lo, hi, n=None):
-    """Theory of every angle (_theory) on one energy grid: linear interpolation between the energies of that
-    angle, empty (NaN) outside its range and inside gaps wider than max(4 x its median spacing, 1% of the
-    range). Returns (E grid, Z[angle, E], THETA_cm[angle, E])."""
-    if n is None:                          # an extrapolated curve is finer: keep about its own steps
+def _energy_grid(groups, lo, hi, n=None):
+    """What surface_grid returns, and for every value the two measured energies it lies between: their distance, and the numbers of the grid points
+    next to them (STEP, LEFT, RIGHT, all [angle, E])."""
+    every = np.concatenate([_theory(g)[0] for g in groups] + [np.zeros(0)])
+    span = max(float(np.ptp(every)), 1e-12) if len(every) else 1e-12       # of the channel, not of the part that is shown
+    if n is None:                          # keep about the steps of the extrapolated curves, and of the angles measured over half of the range
         n = max(len(g.get("ex_x", ())) for g in groups)
-        step = [float(np.median(np.diff(g["ex_x"]))) for g in groups if len(g.get("ex_x", ())) > 1]
+        step = [float(np.median(np.diff(_theory(g)[0]))) for g in groups if len(_theory(g)[0]) > 1
+                and (len(g.get("ex_x", ())) or np.ptp(_theory(g)[0]) >= span / 2)]
         if step:                           # also when only a part of the curves is used (panel.extrap emin, emax)
             n = max(n, round((hi - lo) / min(step)) + 1)
         n = max(SURFACE_POINTS, min(1000, n))
     E = np.linspace(lo, hi, n)
-    Z = np.full((len(groups), n), np.nan)
-    TH = np.full((len(groups), n), np.nan)
-    span = max(hi - lo, 1e-12)
+    shape = (len(groups), n)
+    Z, TH, STEP = np.full(shape, np.nan), np.full(shape, np.nan), np.full(shape, np.inf)
+    LEFT, RIGHT = np.zeros(shape, int), np.zeros(shape, int)
     for k, g in enumerate(groups):
         x, y, th = _theory(g)
         TH[k] = g["theta_cm"]
         if len(x) < 2:
             continue
-        ok = (E >= x[0]) & (E <= x[-1])
-        tol = max(4.0 * float(np.median(np.diff(x))), 0.01 * span)
         j = np.clip(np.searchsorted(x, E), 1, len(x) - 1)
-        ok &= (x[j] - x[j - 1]) <= tol
+        STEP[k] = x[j] - x[j - 1]
+        LEFT[k], RIGHT[k] = (np.clip(np.rint((e - lo) / max(hi - lo, 1e-12) * (n - 1)), 0, n - 1) for e in (x[j - 1], x[j]))
+        ok = (E >= x[0]) & (E <= x[-1]) & (STEP[k] <= max(4.0 * float(np.median(np.diff(x))), GAP * span))
         ok |= np.isin(E, x)                    # a grid point on a measured energy is never a gap
         Z[k, ok] = np.interp(E[ok], x, y)
         TH[k, ok] = np.interp(E[ok], x, th)
-    return E, Z, TH
+    return E, Z, TH, STEP, LEFT, RIGHT
+
+
+def surface_grid(groups, lo, hi, n=None):
+    """Theory of every angle (_theory) on one energy grid: linear interpolation between the energies of that angle, empty (NaN) outside its
+    range and inside gaps wider than GAP of the range of the channel and 4 x its median step. Returns (E grid, Z[angle, E], THETA_cm[angle, E])."""
+    return _energy_grid(groups, lo, hi, n)[:3]
+
+
+def _trusted(t, step, z, line):
+    """Which of the angles t (sorted) make the surface at one energy: all, but not those that miss a peak. step: the distance of the two points of
+    an angle around this energy; z, line: functions of angle numbers, the value there, and the straight line between those two points on the curve
+    of another angle. An angle is left out if there are finer ones (a third of its step) on either side, at most 30 degrees from one to the other,
+    and one of them shows that a straight line is wrong by 5%."""
+    keep, at = np.ones(len(t), bool), np.arange(len(t))
+    finer = step[None, :] <= step[:, None] / 3                             # [angle, other angle]
+    below = np.where(finer & (at[None, :] < at[:, None]), at, -1).max(axis=1)
+    above = np.where(finer & (at[None, :] > at[:, None]), at, len(t)).min(axis=1)
+    k = np.flatnonzero((below >= 0) & (above < len(t)))
+    k = k[t[above[k]] - t[below[k]] <= 30]
+    for other in (below[k], above[k]):
+        v, s = z(other), line(k, other)
+        with np.errstate(invalid="ignore"):
+            keep[k[np.abs(v - s) > 0.05 * np.maximum(np.abs(v), np.abs(s))]] = False
+    return keep
 
 
 def smooth_grid(groups, lo, hi, n=None, m=SURFACE_ANGLES, clip=True):
     """The theory of surface_grid on a regular grid of angles too: at each energy a smooth curve in theta_c.m. through
     every angle that has a value there. Cubic spline through extrapolated curves (left out one at a time, the angles of
     p11B a0 come back within 0.1%); PCHIP, which cannot overshoot, when a fit known only at its measured energies takes
-    part. Angles closer than 0.3 degree count as one. Returns (E grid, Z[angle, E], THETA_cm[angle, E]).
+    part. Angles closer than 0.3 degree count as one, and the one with the closer points counts most. Which angles take part: _trusted.
+    Returns (E grid, Z[angle, E], THETA_cm[angle, E]).
     clip: rows outside the angles covered at an energy end on the nearest one (a clean edge); else they are empty."""
-    E, Z, TH = surface_grid(groups, lo, hi, n)
+    E, Z, TH, STEP, LEFT, RIGHT = _energy_grid(groups, lo, hi, n)
     fine = np.array([len(g.get("ex_x", ())) > 0 for g in groups])
     ok = np.isfinite(Z)
     if not ok.any():
@@ -455,16 +484,24 @@ def smooth_grid(groups, lo, hi, n=None, m=SURFACE_ANGLES, clip=True):
     out, th = np.full((m, len(E)), np.nan), np.tile(T[:, None], (1, len(E)))
     for j in range(len(E)):
         at = np.flatnonzero(ok[:, j])
+        if len(at) < 2:
+            continue
         at = at[np.argsort(TH[at, j], kind="stable")]
-        t, y = TH[at, j], Z[at, j]
+
+        def line(k, other):                        # between the two points of the angles k, on the curves of others
+            a, b, o = LEFT[at[k], j], RIGHT[at[k], j], at[other]
+            w = (j - a) / np.maximum(b - a, 1)
+            return (1 - w) * Z[o, a] + w * Z[o, b]
+        at = at[_trusted(TH[at, j], STEP[at, j], lambda k: Z[at[k], j], line)]
+        t, y, weight = TH[at, j], Z[at, j], STEP[at, j] ** -2.0
         first = [0]                                # start of each cluster of (nearly) equal angles
         for k in range(1, len(t)):
             if t[k] - t[first[-1]] > 0.3:
                 first.append(k)
         if len(first) < 2:
             continue
-        size = np.diff(np.append(first, len(t)))
-        t, y = np.add.reduceat(t, first) / size, np.add.reduceat(y, first) / size
+        size = np.add.reduceat(weight, first)
+        t, y = np.add.reduceat(t * weight, first) / size, np.add.reduceat(y * weight, first) / size
         x = np.clip(T, t[0], t[-1])
         v = CubicSpline(t, y)(x) if fine[at].all() else PchipInterpolator(t, y)(x)
         if (y > 0).all() and (v <= 0).any():       # a cross section: never below zero between two positive ones
@@ -1453,9 +1490,9 @@ class _Builder:
         if view == "surface" and len(groups) >= 2:
             smooth = C.get("between") != "linear"
             E, Z, TH = (smooth_grid if smooth else surface_grid)(groups, *ctx["lo_hi"])
-            if smooth and not X["show"] and np.isnan(Z).all(axis=0).any():
-                self.warnings.append(f"panel ({r},{c}): the surface has a gap where fewer than two angles have a fit; "
-                                     "extrapolated curves (.extrap), if the run has them, fill it")
+            if smooth and np.isnan(Z).all(axis=0).mean() > 0.01:      # not for one energy at the end
+                self.warnings.append(f"panel ({r},{c}): the surface has a gap where fewer than two angles have a "
+                                     + ("curve or points" if X["show"] else "fit; extrapolated curves (.extrap), if the run has them, fill it"))
             Zs = pos(Z * yf)
             if smooth:                          # interpolated values: 6 figures are plenty, and half the bytes
                 with np.errstate(divide="ignore", invalid="ignore"):

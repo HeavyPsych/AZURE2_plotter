@@ -355,7 +355,8 @@ def test_surface_view_draws_the_out_fit(p11b):
     fig, meta = _build(_channel("surface", between="linear"), p11b)
     kin, groups = pf.channel_groups(p11b, 1, 1, "xs", "Ex")
     surf = [t for t in fig["data"] if t["type"] == "surface"]
-    assert len(surf) == 1 and np.shape(surf[0]["z"]) == (len(groups), pf.SURFACE_POINTS)
+    assert len(surf) == 1 and np.shape(surf[0]["z"]) == np.shape(surf[0]["x"]) and np.shape(surf[0]["z"])[0] == len(groups)
+    assert pf.SURFACE_POINTS <= np.shape(surf[0]["z"])[1] <= 1000
     lines = [t for t in fig["data"] if t["type"] == "scatter3d" and t["mode"] == "lines"]
     assert len(lines) == len(groups)
     for t, g in zip(lines, groups):                           # the measured-angle curves are the .out fit, in mb/sr
@@ -512,7 +513,7 @@ def test_heatmap_fit_and_pull(p11b):
     fig, _ = _build(_channel("heatmap", between="linear"), p11b)
     _, groups = pf.channel_groups(p11b, 1, 1, "xs", "Ex")
     hm = [t for t in fig["data"] if t["type"] == "heatmap"][0]
-    assert np.shape(hm["z"]) == (len(groups), pf.SURFACE_POINTS)
+    assert np.shape(hm["z"]) == (len(groups), len(hm["x"])) and pf.SURFACE_POINTS <= len(hm["x"]) <= 1000
     np.testing.assert_allclose(hm["y"], [g["theta_cm"] for g in groups])
     fig, _ = _build(_channel("heatmap", heat="pull"), p11b)
     sc = [t for t in fig["data"] if t["type"] == "scatter" and t.get("name") == "pull"][0]
@@ -864,7 +865,7 @@ def test_smooth_surface_covers_every_angle_without_holes(p11b):
     fig, _ = _build(_channel("surface"), p11b)
     surf, = [t for t in fig["data"] if t["type"] == "surface"]
     Z, TH = np.array(surf["z"], float), np.array(surf["y"], float)
-    assert Z.shape == (pf.SURFACE_ANGLES, pf.SURFACE_POINTS)
+    assert Z.shape == (pf.SURFACE_ANGLES, len(surf["x"])) and pf.SURFACE_POINTS <= len(surf["x"]) <= 1000
     on = np.isfinite(Z)
     assert (on.all(axis=0) | ~on.any(axis=0)).all() and on.any(axis=0).mean() > 0.95       # no hole inside
     _, groups = pf.channel_groups(p11b, 1, 1, "xs", "Ex")
@@ -925,6 +926,91 @@ def test_smooth_grid_special_cases():
     # heat map: empty outside the angles covered, not stretched to the edge
     _, Z, TH = pf.smooth_grid(_wave_groups([60, 90, 120]), 0, 5, n=5, clip=False)
     assert np.isnan(Z[0, -1]) and np.isfinite(Z[0, 0]) and (TH[:, 0] == TH[:, -1]).all()
+
+
+def _measured(theta, x):
+    """an angle known only at these energies: a resonance of 0.05 at 2.5 on a flat cross section, as strong at every angle"""
+    x = np.asarray(x, float)
+    return dict(ex_x=np.zeros(0), ex_y=np.zeros(0), ex_th=np.zeros(0), fit_x=x, fit_y=1 + 9 / (1 + ((x - 2.5) / 0.025) ** 2), fit_th=np.full(len(x), float(theta)),
+                theta_cm=float(theta))
+
+
+FINE = np.arange(0, 5.001, 0.01)
+DENSE = np.r_[np.arange(0, 2, 0.2), np.arange(2, 3, 0.01), np.arange(3, 5.001, 0.2)]       # as one measures: many points on the resonance, few beside it
+
+
+def test_sparse_points_beside_a_resonance_are_no_gap():
+    """(user, 2026-12-28: "clipping in some places of the run where it shouldn't") an angle at the edge was left out wherever its points were 4 times
+    as far apart as usual, and the surface ended at the next angle"""
+    groups = [_measured(60, DENSE), _measured(120, FINE), _measured(150, FINE)]
+    for lo, hi in ((0, 5), (0.5, 1.5)):                       # and it does not depend on how far one has zoomed in
+        _, Z, TH = pf.smooth_grid(groups, lo, hi)
+        assert np.isfinite(Z).all() and np.allclose(TH.min(axis=0), 60)
+        _, Z, _ = pf.surface_grid(groups, lo, hi)
+        assert np.isfinite(Z).all()
+
+
+def test_a_wide_gap_stays_empty():
+    """more than a tenth of the range without a point: nothing is known there"""
+    groups = [_measured(60, np.r_[np.arange(0, 1, 0.1), np.arange(1.8, 5.001, 0.1)]), _measured(120, FINE), _measured(150, FINE)]
+    E, Z, TH = pf.smooth_grid(groups, 0, 5)
+    gap = (E > 0.95) & (E < 1.75)
+    assert np.allclose(TH.min(axis=0)[gap], 120) and np.allclose(TH.min(axis=0)[(E < 0.85) | (E > 1.85)], 60)
+
+
+def test_an_angle_with_few_points_everywhere_has_no_gap_either():
+    """8 points over the whole range, each more than a tenth of it from the next"""
+    groups = [_measured(60, np.linspace(0, 5, 8)), _measured(120, FINE), _measured(150, FINE)]
+    _, Z, TH = pf.smooth_grid(groups, 0, 5)
+    assert np.isfinite(Z).all() and np.allclose(TH.min(axis=0), 60)
+
+
+def test_an_angle_with_sparse_points_counts_where_no_other_is_near():
+    """(16O) left out, the surface was stretched from 30 to 170 degrees and stood 40 times too high between them"""
+    def flat(theta, x, y):
+        g = _measured(theta, x)
+        g["fit_y"] = np.full(len(x), float(y))
+        return g
+    groups = [flat(30, FINE, 34), flat(90, np.r_[0, 0.4, np.arange(0.5, 5.001, 0.05)], 0.3), flat(170, FINE, 0.2)]
+    groups[0]["fit_y"] = 34 * np.exp(-FINE)                       # steep and curved, far away: it says nothing about 90 degrees
+    E, Z, TH = pf.smooth_grid(groups, 0, 5)
+    at = np.abs(TH[:, 0] - 90).argmin()
+    assert np.abs(Z[at] / 0.3 - 1).max() < 0.25
+
+
+def test_the_energy_grid_is_as_fine_as_the_points():
+    """300 steps over a wide range went past the top of a narrow peak that had been measured at every angle"""
+    x = np.arange(0, 8.001, 0.01)
+    E, Z, _ = pf.smooth_grid([_measured(t, x) for t in (60, 90, 120)], 0, 8)
+    assert Z.max() > 9.5 and len(E) == 801
+    short = _measured(75, np.arange(2, 2.1, 0.001))                # a short scan with tiny steps does not set it
+    assert len(pf.smooth_grid([_measured(t, x[::4]) for t in (60, 90, 120)] + [short], 0, 8)[0]) == pf.SURFACE_POINTS
+
+
+@pytest.mark.parametrize("exit_, extrap, gap", [(1, False, False), (1, True, True), (2, False, True), (2, True, True)])
+def test_a_gap_in_the_surface_is_said_only_if_one_can_see_it(p11b, exit_, extrap, gap):
+    """p0: one energy of hundreds, at the very end, or with extrapolated curves one curve that starts 0.2 MeV before the others; a0: one angle alone
+    from 19.8 MeV on"""
+    lay = _channel("surface", exit=exit_)
+    lay["panels"][0]["extrap"] = {"show": extrap}
+    _, meta = _build(lay, p11b)
+    assert any("the surface has a gap" in w for w in meta["warnings"]) == gap, meta["warnings"]
+
+
+def test_a_gap_of_every_angle_at_the_same_energies():
+    x = np.r_[np.arange(0, 1, 0.1), np.arange(3, 5.001, 0.1)]
+    E, Z, _ = pf.smooth_grid([_measured(t, x) for t in (60, 90, 120)], 0, 5)
+    gap = (E > 0.95) & (E < 2.95)
+    assert np.isnan(Z[:, gap]).all() and np.isfinite(Z[:, (E < 0.85) | (E > 3.05)]).all()
+
+
+@pytest.mark.parametrize("coarse", [90, 90.2, 100])
+def test_an_angle_without_points_on_a_peak_does_not_cut_it(coarse):
+    """beside angles that have them, also when it is nearly the same angle: a straight line over the peak is not what the fit does there"""
+    groups = [_measured(60, FINE), _measured(90, FINE), _measured(coarse, np.r_[np.arange(0, 2.4, 0.1), np.arange(2.7, 5.001, 0.1)]), _measured(120, FINE)]
+    groups.sort(key=lambda g: g["theta_cm"])
+    E, Z, TH = pf.smooth_grid(groups, 0, 5, n=501)
+    assert Z[:, 250].min() > 9.5 and Z[:, 250].max() < 10.5
 
 
 def _keys(run, angle):
