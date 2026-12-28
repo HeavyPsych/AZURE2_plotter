@@ -1,0 +1,70 @@
+
+O--------------------------O-------------------------------O
+| #### #### #  # ###  ####  ##  | Version 1.0              |
+| #  #    # #  # #  # #    #  # |                          |
+| ####   #  #  # ###  ##     #  |                          |
+| #  #  #   #  # # #  #     #   | Joint Institute for      |
+| #  # ####  ##  #  # #### #### | Nuclear Astrophysics     |
+O--------------------------O-------------------------------O
+
+Please select from the following options: 
+	1. Calculate Segments From Data
+	2. Fit Segments From Data
+	3. Calculate Segments Without Data
+	4. Perform MINOS Error Analysis
+	5. Calculate Reaction Rate
+	6. Perform MCMC Bayesian Sampling
+	7. Exit
+azure2: 
+External Parameter File (leave blank for new file): 
+External Capture Amplitude File (leave blank for new file): 
+Calling AZURE2 for calculation of segments from data...
+Cleared Coulomb function cache.
+Filling Compound Nucleus...
+Filling Data Structures...
+Calculating Boundary Conditions...
+Performing Input Parameter Transformation...
+Sorting Reaction Pathways...
+Calculating Angular Distribution Coefficients...
+Creating New param.par File...
+Initialized and cleared EC amplitude cache...
+Calculating Lo-Matrix, Phases, and Penetrabilities...
+Calculating Legendre Polynomials...
+Calculating Coulomb Amplitudes...
+Calculating External Capture Amplitudes...
+	Segment #           1 [                         ] 0%	Segment #           1 [**                       ] 8%	Segment #           1 [***                      ] 12%	Segment #           1 [*****                    ] 20%	Segment #           1 [******                   ] 24%	Segment #           1 [********                 ] 32%	Segment #           1 [*********                ] 36%	Segment #           1 [***********              ] 44%	Segment #           1 [************             ] 48%	Segment #           1 [**************           ] 56%	Segment #           1 [***************          ] 60%	Segment #           1 [*****************        ] 68%	Segment #           1 [********************     ] 80%	Segment #           1 [*********************    ] 84%	Segment #           1 [***********************  ] 92%	Segment #           1 [************************ ] 96%	Segment #           1 [*************************] 100%	Segment #           1 [*************************] 100%
+	Segment #           2 [                         ] 0%	Segment #           2 [**                       ] 8%	Segment #           2 [***                      ] 12%	Segment #           2 [****                     ] 16%	Segment #           2 [******                   ] 24%	Segment #           2 [*******                  ] 28%	Segment #           2 [********                 ] 32%	Segment #           2 [*********                ] 36%	Segment #           2 [***********              ] 44%	Segment #           2 [************             ] 48%	Segment #           2 [*************            ] 52%	Segment #           2 [**************           ] 56%	Segment #           2 [****************         ] 64%	Segment #           2 [*****************        ] 68%	Segment #           2 [******************       ] 72%	Segment #           2 [*******************      ] 76%	Segment #           2 [********************     ] 80%	Segment #           2 [**********************   ] 88%	Segment #           2 [***********************  ] 92%	Segment #           2 [************************ ] 96%	Segment #           2 [*************************] 100%	Segment #           2 [*************************] 100%
+	Segment #           6 [                         ] 0%	Segment #           6 [*************************] 100%
+	Segment #           7 [                         ] 0%	Segment #           7 [**                       ] 8%	Segment #           7 [*************************] 100%
+	Segment #           8 [                         ] 0%	Segment #           8 [**********               ] 40%	Segment #           8 [*************************] 100%	Segment #           8 [*************************] 100%
+	Segment #           9 [                         ] 0%	Segment #           9 [*****************        ] 68%	Segment #           9 [*************************] 100%
+	Segment #          10 [                         ] 0%	Segment #          10 [***********              ] 44%	Segment #          10 [*************************] 100%
+Initializing Component Segments...
+Initializing Component Segments (0 components)...
+Calculating EC Amplitudes for Component Segments...
+Applying parameter settings with Parameter Manager...
+Performing A-Matrix Calculation...
+
+
+Segment #1 Chi-Squared/N: 47.9082
+Segment #2 Chi-Squared/N: 1.98531
+Segment #3 Chi-Squared/N: 42.3606
+Segment #4 Chi-Squared/N: 4.95201
+Segment #5 Chi-Squared/N: 49.0977
+Segment #6 Chi-Squared/N: 17.5401
+Segment #7 Chi-Squared/N: 256.786
+Segment #8 Chi-Squared/N: 1252.41
+Segment #9 Chi-Squared/N: 36.8191
+Segment #10 Chi-Squared/N: 10.2094
+Segment #11 Chi-Squared/N: 8449.2
+Segment #12 Chi-Squared/N: 153.493
+Segment #13 Chi-Squared/N: 24.2057
+Segment #14 Chi-Squared/N: 260.485
+Segment #15 Chi-Squared/N: 9.92325
+Segment #16 Chi-Squared/N: 109.516
+Total Chi-Squared: 336522
+
+Writing output files...
+Performing final parameter transformation...
+
+Thanks for using AZURE2.

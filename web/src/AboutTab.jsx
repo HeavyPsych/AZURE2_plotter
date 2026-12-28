@@ -35,7 +35,7 @@ export default function AboutTab({ build, runs, loaded, onTab }) {
         <section className="floor cols">
           <h2>Your first figure</h2>
           <ol className="steps">{STEPS.map((s) => <li key={s}>{s.split("**").map((t, i) => (i % 2 ? <b key={i}>{t}</b> : t))}</li>)}</ol>
-          <p className="after">The <A to="guide">user guide</A> explains every tab.</p>
+          <p className="after">No run at hand? In <b>Runs</b>, click <b>Open the example</b>. The <A to="guide">user guide</A> explains every tab.</p>
         </section>
 
         <section className="floor cols">

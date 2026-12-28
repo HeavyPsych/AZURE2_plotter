@@ -21,7 +21,8 @@ The first tab, and the one that opens in a browser that has not used the app bef
 
 - **The six windows** stand for the other tabs, each with a drawing of what that tab makes. Click one to open the tab. The button above them leads to
   your runs.
-- **Your first figure** has the four steps from a run to a file. They are the same as in the README.
+- **Your first figure** has the four steps from a run to a file. They are the same as in the README. Without a run of your own, start with the
+  [example](#runs).
 - Below are why the app was made, how it works with AZURE2, what it never does, what AZURE2 is for, how to help, and the paper to cite. The table
   **AZURE2 writes** shows lines as AZURE2 writes them, with what the app adds on the same row. Its numbers are made up.
 
@@ -42,6 +43,8 @@ A run is an AZURE2 output folder plus the deck (`.azr`) that produced it.
 - Type the output folder and click **Find decks**. The app suggests the decks whose `<config>` writes to that folder.
 - If the deck has changed since the run, use a copy of the deck as it was then. With a changed deck the app matches AZURE2's blocks to the
   data sets by angle and energy, leaves out what it cannot match for certain, and says so.
+- **Open the example** adds a run that comes with the app, for a first look without a run of your own: <sup>12</sup>C + p, a test case of AZURE2, with 16 data
+  sets and curves without data. [Its description](../example/13N/README.md) says why some of its χ² are so large.
 - **1 problem** beside a run means that its output has something missing or not a number. **Results** says what.
 - **Edit pair labels** changes how a particle pair is named in this run. Labels can contain TeX.
 - The level scheme of the selected run is drawn beside the list: one column per Jπ, shading as tall as Γ_tot, and dashed

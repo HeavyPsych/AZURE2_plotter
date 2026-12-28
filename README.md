@@ -83,7 +83,7 @@ with the parameters that come with it. They are not a new fit. The MCMC picture 
 
 | You need | Details |
 |---|---|
-| **An AZURE2 run** | Its output folder and the deck that produced it. AZURE2 itself does not have to be installed |
+| **An AZURE2 run** | Its output folder and the deck that produced it. AZURE2 itself does not have to be installed. If you have no run, the app comes with [an example](example/13N/README.md) |
 | **Python** | 3.12, 3.13 or 3.14. Tested with 3.13. Python 3.15 is too new for the matplotlib version the app uses |
 | **Node.js** with npm | 20.19 or later in the 20 series, or 22.12 or later. It builds the page on the first start and after an update |
 | **pdflatex** (optional) | Only for the PDF preview of the LaTeX tables. On Ubuntu: `sudo apt install texlive-latex-extra` |
@@ -155,6 +155,8 @@ For the menu entry, see [Start from the application menu](docs/user-guide.md#sta
 2. In **Figure**, click a cell of the grid on the left, then **+ Add** in the panel editor on the right.
 3. Tick the data sets you want and add them to the panel. **Fill grid** makes one panel per data set instead.
 4. Under **Export** on the left, choose the formats and click **Download**. Several files come in one zip.
+
+No run at hand? In **Runs**, click **Open the example** instead of step 1. It is <sup>12</sup>C + p, [a test case of AZURE2](example/13N/README.md).
 
 ## Documentation
 

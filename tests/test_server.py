@@ -202,3 +202,15 @@ def test_the_fonts_of_the_pdf(client):
         r = client.get(f"/api/fonts/{name}.ttf")
         assert r.status_code == 200 and r.content[:4] == b"\0\1\0\0" and r.headers["content-type"] == "font/ttf"
     assert client.get("/api/fonts/cmr10.ttf").status_code == 404
+
+
+def test_the_example_is_added_once(client):
+    """A second click opens the one that is there, also under the name that it got"""
+    first = client.post("/api/example").json()
+    assert first["label"] == "13N example" and first["problems"] == [] and first["n_segments"] == 16
+    client.patch(f"/api/runs/{first['id']}", json={"label": "to play with"})
+    assert client.post("/api/example").json()["id"] == first["id"]
+    runs = client.get("/api/runs").json()
+    assert [(r["label"], r["ok"]) for r in runs] == [("to play with", True)]
+    client.delete(f"/api/runs/{first['id']}")
+    assert client.post("/api/example").json()["label"] == "13N example"

@@ -33,6 +33,14 @@ function AddRun({ refresh, first, onAdded }) {
     } catch (e) { setErr(e); }
     setBusy(false);
   };
+  const example = async () => {
+    setErr(null);
+    try {
+      const r = await postJSON("/api/example", {});
+      await refresh();
+      onAdded(r.id);
+    } catch (e) { setErr(e); }
+  };
   return (
     <Section title={first ? "Output folder and deck" : "Add a run"} open={first}>
       <p className="hint">A run is an AZURE2 output folder plus the deck (.azr) that produced it. The deck gives
@@ -58,6 +66,7 @@ function AddRun({ refresh, first, onAdded }) {
       )}
       <Row label="Label"><Text value={label} onChange={setLabel} placeholder="e.g. gradient fit" /></Row>
       <Btn kind="primary" onClick={add} disabled={!dir || !deck} busy={busy}>Add run</Btn>
+      <p className="hint">No run at hand? <button className="link" onClick={example}>Open the example</button>: <sup>12</sup>C + p, a test case of AZURE2.</p>
       <ErrorBox error={err} onClose={() => setErr(null)} />
     </Section>
   );

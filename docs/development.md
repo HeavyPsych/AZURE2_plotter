@@ -129,6 +129,7 @@ finds a server that the other started. `start.sh` does more than start the serve
 | `web/src/fonts/` | Archivo, Commissioner (Greek letters only) and STIX Two Text, under the SIL Open Font License (texts included) |
 | `start.py`, `start.sh` | Start the app: on every system, and in the background on Linux |
 | `requirements.txt` | The Python packages, three of them with a fixed version and the reason. `start.py` checks them |
+| `example/13N/` | The run that **Open the example** adds: a test case of AZURE2 and what AZURE2 made of it. Its `README.md` says how it was made. `tests/test_example.py` compares its χ² with the reference of AZURE2 |
 | `tests/` | The pytest suite |
 | `.github/workflows/tests.yml` | The tests that GitHub runs on Linux, macOS and Windows |
 

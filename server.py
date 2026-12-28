@@ -45,6 +45,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "state")
 LAYOUTS = os.path.join(HERE, "layouts")
 DIST = os.path.join(HERE, "web", "dist")
+EXAMPLE = os.path.join(HERE, "example", "13N")      # a run for those who have none of their own (its README.md says what it is)
 # plotly.js as bundled with the plotly Python package: offline, and the same version that wrote the JSON
 PLOTLY_JS = os.path.join(os.path.dirname(plotly.__file__), "package_data", "plotly.min.js")
 os.makedirs(STATE, exist_ok=True)
@@ -217,6 +218,16 @@ def add_run(body: dict = Body(...)):
     with _registry_lock:
         _save_registry(_load_registry() + [spec])
     return dict(spec, problems=problems, n_segments=len(segs))
+
+
+@app.post("/api/example")
+def add_example():
+    """The run that comes with the app. If it is in the list, that one."""
+    od = os.path.join(EXAMPLE, "output")
+    for s in _load_registry():
+        if os.path.normcase(s["output_dir"]) == os.path.normcase(od):
+            return s
+    return add_run(dict(output_dir=od, deck=os.path.join(EXAMPLE, "13N.azr"), label="13N example"))
 
 
 @app.patch("/api/runs/{run_id}")
