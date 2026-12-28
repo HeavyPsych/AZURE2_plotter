@@ -1,6 +1,6 @@
 // What the About tab states and what must stay true (tests/test_page_logic.py): the links are those of the README and the documents, the
 // citation and the steps to a first figure are those of the README, and every other tab has a window.
-const REPO = "https://github.com/DrivenByBluesDemons/AZURE2_plotter";
+const REPO = "https://github.com/HeavyPsych/AZURE2_plotter";
 
 export const LINKS = {
   azure2: "https://azure.nd.edu",

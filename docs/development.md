@@ -43,7 +43,7 @@ it must stay open under the same license.
 
 To bring a change into this project:
 
-1. For anything larger than a correction, open an [issue](https://github.com/DrivenByBluesDemons/AZURE2_plotter/issues) first and say what you want to
+1. For anything larger than a correction, open an [issue](https://github.com/HeavyPsych/AZURE2_plotter/issues) first and say what you want to
    change and why.
 2. Fork the repository on GitHub and make the change in a new branch. [Where things are in the code](#where-things-are-in-the-code) shows where to look.
 3. Add a test that fails without your change, and run the whole suite.

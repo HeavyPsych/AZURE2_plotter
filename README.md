@@ -9,7 +9,7 @@
 
 **Publication figures, fit tables and level schemes from [AZURE2](https://azure.nd.edu) R-matrix runs, in your browser**
 
-[![Tests](https://github.com/DrivenByBluesDemons/AZURE2_plotter/actions/workflows/tests.yml/badge.svg)](https://github.com/DrivenByBluesDemons/AZURE2_plotter/actions/workflows/tests.yml)
+[![Tests](https://github.com/HeavyPsych/AZURE2_plotter/actions/workflows/tests.yml/badge.svg)](https://github.com/HeavyPsych/AZURE2_plotter/actions/workflows/tests.yml)
 [![Python 3.12 to 3.14](https://img.shields.io/badge/python-3.12_to_3.14-3776AB)](#what-you-need)
 [![Linux, macOS, Windows](https://img.shields.io/badge/runs_on-Linux_%7C_macOS_%7C_Windows-555555)](#what-you-need)
 [![Licence: GPL v3](https://img.shields.io/badge/licence-GPL_v3-2E7D32)](LICENSE)
@@ -97,7 +97,7 @@ with the parameters that come with it. They are not a new fit. The MCMC picture 
 On Linux and macOS:
 
 ```bash
-git clone https://github.com/DrivenByBluesDemons/AZURE2_plotter.git
+git clone https://github.com/HeavyPsych/AZURE2_plotter.git
 cd AZURE2_plotter
 python3 -m venv .venv
 source .venv/bin/activate
@@ -110,7 +110,7 @@ pip install -r requirements.txt
 Use the Command Prompt:
 
 ```bat
-git clone https://github.com/DrivenByBluesDemons/AZURE2_plotter.git
+git clone https://github.com/HeavyPsych/AZURE2_plotter.git
 cd AZURE2_plotter
 py -3.13 -m venv .venv
 .venv\Scripts\activate
@@ -171,7 +171,7 @@ No run at hand? In **Runs**, click **Open the example** instead of step 1. It is
 
 ## Get help
 
-**A problem with this app:** open an [issue](https://github.com/DrivenByBluesDemons/AZURE2_plotter/issues). Include what you did,
+**A problem with this app:** open an [issue](https://github.com/HeavyPsych/AZURE2_plotter/issues). Include what you did,
 the message you saw, your system, and the output of `python start.py --check`. If you use `./start.sh`, add the last lines of
 `state/server.log`. They can contain folder names from your computer, so read them before you post them.
 
@@ -188,6 +188,6 @@ The **About** tab copies the BibTeX entry.
 
 ## Contribute
 
-[DrivenByBluesDemons](https://github.com/DrivenByBluesDemons) maintains this project. To help improve it, see
+[HeavyPsych](https://github.com/HeavyPsych) maintains this project. To help improve it, see
 [Propose a change](docs/development.md#propose-a-change). You may use, change and share the app under the
 [GNU General Public License, version 3](LICENSE).

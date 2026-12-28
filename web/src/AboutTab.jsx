@@ -126,7 +126,7 @@ export default function AboutTab({ build, runs, loaded, onTab }) {
           <section>
             <h2>Your version</h2>
             <p>Version {version}{build ? <>, build <span className="mono">{build.slice(0, 8)}</span></> : null}. Name it when you report a problem.</p>
-            <p>Built with matplotlib, Plotly, ArviZ, SciPy, FastAPI and React. Maintained by DrivenByBluesDemons.</p>
+            <p>Built with matplotlib, Plotly, ArviZ, SciPy, FastAPI and React. Maintained by HeavyPsych.</p>
           </section>
         </div>
       </div>
