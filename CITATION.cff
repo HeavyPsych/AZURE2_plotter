@@ -5,6 +5,7 @@ title: "AZURE2 Plotter"
 version: 1.0.0
 date-released: 2026-12-29      # the day of your release
 license: GPL-3.0-only
+doi: 10.5281/zenodo.25735962      # of all versions: it opens the newest, and every version has one of its own on that page
 repository-code: "https://github.com/HeavyPsych/AZURE2_plotter"
 authors:
   - name: "Gonçalo Costa"

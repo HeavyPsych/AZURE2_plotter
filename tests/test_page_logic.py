@@ -470,7 +470,7 @@ def test_the_citation_file_is_that_of_this_version():
     got, links = js("about.js", f"return [m.citation({json.dumps(text)}), m.LINKS]")
     assert got["title"] == "AZURE2 Plotter" and got["authors"] and got["bibtex"].isascii() and got["bibtex"].count("{") == got["bibtex"].count("}")
     assert got["version"] == json.loads((SRC.parent / "package.json").read_text(encoding="utf-8"))["version"] and re.fullmatch(r"20\d\d", got["year"])
-    assert got["url"].startswith("https://doi.org/") or got["url"] == links["code"]
+    assert re.fullmatch(r"https://doi\.org/10\.5281/zenodo\.\d+", got["url"]) and f"]({got['url']})" in TEXTS["README.md"], "the DOI of the file, of About and of the README is one"
     page = (SRC / "AboutTab.jsx").read_text(encoding="utf-8")
     assert "CITATION.cff?raw" in page and "Cite the app" in page and "Cite AZURE2" in page
 

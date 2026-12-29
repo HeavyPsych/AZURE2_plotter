@@ -217,6 +217,7 @@ R. E. Azuma *et al.*, Phys. Rev. C **81**, 045805 (2010), [doi:10.1103/PhysRevC.
 
 **This app:** if it helped you with a publication, please cite it too, with the version you used. **Cite this repository**, at the right of
 its page on GitHub, gives the entry in APA style and as BibTeX. It is made from [CITATION.cff](CITATION.cff).
+The DOI [10.5281/zenodo.25735962](https://doi.org/10.5281/zenodo.25735962) always leads to the newest version. On that page, every version has a DOI of its own too.
 
 The **About** tab copies both BibTeX entries.
 
