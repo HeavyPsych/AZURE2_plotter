@@ -1,4 +1,4 @@
-// The sky behind the About tab: a nuclear reaction in the place of the atom. The sky is empty until the two nuclei become one: then the rays shoot
+// The sky behind the About tab: a nuclear reaction in the place of the atom. The sky is empty until the two nuclei have become one: then the rays shoot
 // out of it, and they go out when it breaks up. reaction.js says where everything is, brutalist.css gives its place, size and colours.
 // A fit on the same computer needs the processor, so there is one canvas for the discs (13 elements that are moved, as the atom of the Runs tab is,
 // cost 2 to 4 times as much) and one for the rays, painted once, and all this only while the window is in use. With reduced motion the compound

@@ -133,7 +133,7 @@ def app(tree):
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     env = {k: v for k, v in os.environ.items() if k != "FAKE_CODE"}
-    env.update(AZPLOT_PORT=str(port), AZPLOT_PYTHON=str(fakebin / "python"), PATH=f"{fakebin}:{env['PATH']}")
+    env.update(AZPLOT_PORT=str(port), AZPLOT_PYTHON=str(fakebin / "python"), PATH=f"{fakebin}{os.pathsep}{env['PATH']}")
     procs = []
 
     def launch(code, ours=True):
@@ -350,10 +350,22 @@ def test_another_copy_of_the_app_is_not_taken_for_this_one(ports, tmp_path_facto
 def npm(app):
     """A stand-in for npm that writes down what it is asked, and does with files what npm does"""
     web, said = app["tree"] / "web", app["tree"] / "npm.log"
-    for tool, text in (("node", 'case "$1" in --version|-v) echo v24.0.0 ;; *) exit 0 ;; esac'),
-                       ("npm", f'echo "$1" >> "{said}"\n[ "$1" = install ] || exit 0\nmkdir -p "{web}/node_modules" && : > "{web}/node_modules/.package-lock.json"')):
-        (app["tree"] / "fakebin" / tool).write_text(f"#!/bin/bash\n{text}\n")
-        (app["tree"] / "fakebin" / tool).chmod(0o755)
+    (app["tree"] / "node.py").write_text("import sys\nif sys.argv[1:2] in (['--version'], ['-v']):\n    print('v24.0.0')\n", encoding="utf-8")
+    (app["tree"] / "npm.py").write_text(f"""import pathlib, sys
+with open({str(said)!r}, "a", encoding="utf-8") as f:
+    f.write(sys.argv[1] + "\\n")
+if sys.argv[1] == "install":
+    d = pathlib.Path({str(web / "node_modules")!r})
+    d.mkdir(exist_ok=True)
+    (d / ".package-lock.json").write_text("")
+""", encoding="utf-8")
+    for tool in ("node", "npm"):
+        script = app["tree"] / f"{tool}.py"
+        if os.name == "nt":          # Windows starts no script of a shell, and passed over it to the real npm; its npm is an npm.cmd too
+            (app["tree"] / "fakebin" / f"{tool}.cmd").write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+        else:
+            (app["tree"] / "fakebin" / tool).write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+            (app["tree"] / "fakebin" / tool).chmod(0o755)
 
     def asked(installed):
         """What npm is asked by a start, when its last install was at this time (None: never)"""

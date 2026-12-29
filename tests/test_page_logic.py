@@ -382,7 +382,7 @@ def test_an_old_server_is_named_when_the_pdf_asks_for_its_fonts():
 
 # ------------------------------------------------------------------ what the About tab says (about.js)
 ROOT = SRC.parent.parent
-TEXTS = {str(p.relative_to(ROOT)): p.read_text(encoding="utf-8") for p in [ROOT / "README.md", *(ROOT / "docs").glob("*.md")]}
+TEXTS = {p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8") for p in [ROOT / "README.md", *(ROOT / "docs").glob("*.md")]}
 
 
 def test_the_links_of_the_about_tab_are_those_of_the_documents():
@@ -557,8 +557,29 @@ def test_the_rays_come_when_two_nuclei_become_one_and_go_when_it_breaks_up(react
         assert lit == list(range(lit[0], lit[-1] + 1)), "once in a round, without a gap"
         assert all(pieces(reaction["kinds"], fs[i]) == [(7, 6)] for i in lit), "never without a compound nucleus"
         first = next(i for i, f in enumerate(fs) if pieces(reaction["kinds"], f) == [(7, 6)])
-        assert 0 <= lit[0] - first <= 3, "within a tenth of a second of the first touch"
+        assert 15 <= lit[0] - first <= 27, "not at the first touch, but well within a second of it"
         assert abs(lit[-1] / 30 - breakup) < 0.1
+
+
+def outline(f):
+    """How far the middle of the picture of all discs is from the centre of the rays, at most in any direction, and how long it is for its width"""
+    off, long = 0, []
+    for a in range(0, 180, 5):
+        s = [d["x"] * math.cos(math.radians(a)) + d["y"] * math.sin(math.radians(a)) for d in f["discs"]]
+        off = max(off, abs(max(s) + min(s)) / 2)
+        long.append(max(s) - min(s) + 2)
+    return off, max(long) / min(long)
+
+
+def test_the_rays_leave_one_round_nucleus_from_its_middle(reaction):
+    """At the first touch there are still two nuclei, and the centre of the rays lies inside the large one (user, 2026-12-28: "the rays dont align")"""
+    end = round(reaction["times"]["end"] * 30)
+    for turn in range(5):
+        fs = reaction["frames"][turn * end: (turn + 1) * end]
+        lit = next(i for i, f in enumerate(fs) if f["rays"])
+        for f in fs[lit: lit + 23]:                              # while they open (.75 s in brutalist.css)
+            off, long = outline(f)
+            assert off < 0.5 and long < 1.35, (turn, lit / 30, off, long)      # at the touch: 0.5 and 1.8 to 2.1
 
 
 def test_the_motion_is_smooth(reaction):
@@ -567,7 +588,8 @@ def test_the_motion_is_smooth(reaction):
       for (let e = 0; e < m.EXITS.length; e++) {
         const at = (t) => m.frame(e * T + t).discs, small = (t) => at(t).slice(0, 4).reduce((s, p) => s + p.y / 4, 0);
         for (let t = 0.9; t < T - 1.2; t += h) { const [p, q, r] = [at(t - h), at(t), at(t + h)]; a.push(Math.max(...q.map((_, i) => Math.hypot(r[i].x - 2 * q[i].x + p[i].x, r[i].y - 2 * q[i].y + p[i].y))) / h / h); }
-        let touch = 0; while (!m.frame(e * T + touch).rays) touch += h;
+        const near = (d) => Math.min(...d.slice(0, 4).flatMap((p) => d.slice(4).map((q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z))));
+        let touch = 0; while (near(at(touch)) > 2.25) touch += h;
         for (let t = 1; t < touch; t += h) v.push((small(t - h) - small(t)) / h);
       }
       a.sort((x, y) => x - y); return { worst: a.at(-1), usual: a[Math.floor(0.95 * a.length)], slowest: Math.min(...v) };""")

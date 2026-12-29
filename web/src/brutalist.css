@@ -69,7 +69,7 @@
 [data-look="brutalist"] main:has(.about) { background: var(--night); --ar: min(16vw, 330px); --fx: calc(100vw - 1.01 * var(--ar) - 14px); --fy: calc(1.02 * var(--ar)); position: relative; overflow: clip; }
 main > .reaction ~ .page { position: relative; }
 .reaction { position: absolute; left: calc(var(--fx) - 7.6em); top: 0; width: calc(100vw - var(--fx) + 7.6em); height: 100%; font-size: calc(.16 * var(--ar)); transform-origin: 7.6em var(--fy); pointer-events: none; }
-/* the rays: none, until two nuclei become one. They shoot out of it, stay as long as it lives, and go out when it breaks up.
+/* the rays: none, until two nuclei have become one, a round ball about their centre. They shoot out of it, stay as long as it lives, and go out when it breaks up.
    They are a finished picture (Reaction.jsx), uncovered from the middle: growing it would paint it again at every size.
    Until then it is transparent and not hidden: a hidden one is made ready only when it is first seen, and the reaction stops for that moment */
 .burst { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: var(--fx) var(--fy); pointer-events: none;

@@ -27,7 +27,7 @@ The first tab, and the one that opens in a browser that has not used the app bef
   **AZURE2 writes** shows lines as AZURE2 writes them, with what the app adds on the same row. Its numbers are made up.
 
 Behind the page, in the place of the atom, two nuclei meet and form a compound nucleus, and it breaks up, each time in another of five ways: one disc
-of either colour, a group of four, a gamma ray (the wave), or one disc and then three groups of four. The rays shoot out when the two nuclei become
+of either colour, a group of four, a gamma ray (the wave), or one disc and then three groups of four. The rays shoot out when the two nuclei have become
 one, and go out when it breaks up. It is no particular reaction. It stops while you work in another program, and it is a still picture if your system
 asks for less motion.
 

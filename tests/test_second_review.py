@@ -123,8 +123,14 @@ P = """J = {J}{pi}  E_level = {E} MeV
 
 
 def _levels(run, levels):
-    with open(run.path("parameters.out"), "w", encoding="utf-8") as f:
+    """Written again, the file is a second newer, as after a fit. The app knows a changed file by its time and size, and the clock of
+    Windows stands still for some ms: two files of one size, written at once, are the same to it"""
+    file = run.path("parameters.out")
+    before = os.stat(file).st_mtime_ns if os.path.exists(file) else None
+    with open(file, "w", encoding="utf-8") as f:
         f.write("\n".join(P.format(J=J, pi=pi, E=x) for J, pi, x in levels))
+    if before is not None:
+        os.utime(file, ns=(before + 10**9, before + 10**9))
 
 
 def test_a_chosen_level_stays_the_same_when_the_deck_gains_one(tmp_path):

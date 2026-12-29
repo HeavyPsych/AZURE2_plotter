@@ -95,7 +95,7 @@ with the parameters that come with it. They are not a new fit. The MCMC picture 
 |---|---|
 | **An AZURE2 run** | Its output folder and the deck that produced it. AZURE2 itself does not have to be installed. If you have no run, the app comes with [an example](example/13N/README.md) |
 | **Python** | 3.12, 3.13 or 3.14. Tested with 3.13. Python 3.15 is too new for the matplotlib version the app uses |
-| **Node.js** with npm | 20.19 or later in the 20 series, or 22.12 or later. It builds the page on the first start and after an update |
+| **Node.js** with npm | Only if you install with git, not for a [release](#install). 20.19 or later in the 20 series, or 22.12 or later. It builds the page on the first start and after an update |
 | **pdflatex** (optional) | Only for the PDF preview of the LaTeX tables. On Ubuntu: `sudo apt install texlive-latex-extra` |
 
 > [!NOTE]
@@ -104,11 +104,19 @@ with the parameters that come with it. They are not a new fit. The MCMC picture 
 
 ### Install
 
-On Linux and macOS:
+**1. Get the app**, in one of two ways:
+
+- **A release, without Node.js.** On the [releases page](https://github.com/HeavyPsych/AZURE2_plotter/releases), under **Assets**, download
+  `AZURE2_plotter-<version>.zip` and unpack it. Do not take "Source code": the page is not built in it.
+- **With git, for the newest version.** This needs Node.js.
+
+  ```bash
+  git clone https://github.com/HeavyPsych/AZURE2_plotter.git
+  ```
+
+**2. Install the Python packages.** Open a terminal in the folder of the app. On Linux and macOS:
 
 ```bash
-git clone https://github.com/HeavyPsych/AZURE2_plotter.git
-cd AZURE2_plotter
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -120,8 +128,6 @@ pip install -r requirements.txt
 Use the Command Prompt:
 
 ```bat
-git clone https://github.com/HeavyPsych/AZURE2_plotter.git
-cd AZURE2_plotter
 py -3.13 -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
@@ -135,8 +141,8 @@ pip install -r requirements.txt
 python start.py
 ```
 
-The first start builds the page, then your browser opens <http://127.0.0.1:8765>. That address means "this computer", so other
-computers cannot open it. The app runs until you press Ctrl+C in that terminal. In each new terminal, activate `.venv` again
+Your browser opens <http://127.0.0.1:8765>. If you installed with git, the first start builds the page before that. The address means
+"this computer", so other computers cannot open it. The app runs until you press Ctrl+C in that terminal. In each new terminal, activate `.venv` again
 before you start the app.
 
 > [!TIP]
@@ -156,6 +162,21 @@ before you start the app.
 | `./start.sh status` | Says whether it is running, and whether it needs a restart |
 
 For the menu entry, see [Start from the application menu](docs/user-guide.md#start-from-the-application-menu).
+
+</details>
+
+<details>
+<summary><b>Update to a newer version</b></summary>
+
+<br>
+
+Stop the app first.
+
+- **A release:** unpack the new one beside the old one, and copy the folders `state` (your list of runs) and `layouts` (your saved figures)
+  from the old folder into the new one. Then install the Python packages in the new folder, as above.
+- **With git:** run `git pull`, then `pip install -r requirements.txt`. The next start builds the page again.
+
+If a release says at the start that the page is not the newest, ignore it: some programs change the dates of files when they unpack them.
 
 </details>
 
@@ -188,13 +209,16 @@ the message you saw, your system, and the output of `python start.py --check`. I
 **A question about AZURE2 itself:** see the [AZURE2 website](https://azure.nd.edu), its
 [documentation](https://azure2dev.github.io/AZURE2/) or the [AZURE2 repository](https://github.com/AZURE2DEV/AZURE2).
 
-## Cite AZURE2
+## Cite
 
-AZURE2 is a separate program. If you publish results obtained with it, cite its paper:
+**AZURE2** is a separate program. If you publish results obtained with it, cite its paper:
 
 R. E. Azuma *et al.*, Phys. Rev. C **81**, 045805 (2010), [doi:10.1103/PhysRevC.81.045805](https://doi.org/10.1103/PhysRevC.81.045805).
 
 The **About** tab copies the BibTeX entry.
+
+**This app:** if it helped you with a publication, please cite it too, with the version you used. **Cite this repository**, at the right of
+its page on GitHub, gives the entry in APA style and as BibTeX. It is made from [CITATION.cff](CITATION.cff).
 
 ## Contribute
 

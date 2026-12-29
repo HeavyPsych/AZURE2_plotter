@@ -3,6 +3,13 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **The rays behind the About tab did not fit the two nuclei** (2026-12-28, seen by the user).
+  - Symptom: when the nuclei met, the rays came out of the large one, about 60 px above the place where the two touched.
+  - Cause: a moment, not a place. Rays and discs have the same centre to 0.5 px (measured in Chrome at four sizes of the window, in Firefox at two). But the rays came
+    at the first touch, when there are still two nuclei side by side, and their common centre of mass then lies inside the large one.
+  - Fix: the rays come 0.7 s later, when the two have become one ball about that centre. `test_the_rays_leave_one_round_nucleus_from_its_middle` fails for the old version.
+    The old test asked for the wrong moment: "within a tenth of a second of the first touch".
+  - Trap: measured over the whole window, the rays seemed to meet 11 to 16 px beside the centre. The window cuts them unevenly; in a circle about the centre the error is gone.
 - **Resonance markers were switched on and nothing appeared** (2026-12-28), in the 3D views, the heat map and the slider: the panel editor offers them for
   every view, and only 2D panels drew them. Now all do (`tests/test_markers3d.py`). Three things went wrong on the way, none of them with a message:
   - *Lines over the surface that are in the figure and cannot be seen.* Plotly draws a half-transparent 3D line apart from the solid surface, and it loses against

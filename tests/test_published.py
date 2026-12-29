@@ -1,5 +1,6 @@
 """Published level energies and widths beside those of a run."""
 import json
+import shutil
 
 import pytest
 from fastapi.testclient import TestClient
@@ -120,6 +121,11 @@ def test_the_latex_table(client):
     less = client.post("/api/latex", json=dict(run="r", table="published", options=dict(text=TABLE, unit="keV", levels=[]))).json()["tex"]
     assert "2.370" not in less and "2.3649(6)" in less
     assert client.post("/api/latex", json=dict(run="r", table="published", options=dict(text="2.0 nonsense"))).status_code == 400
+
+
+@pytest.mark.skipif(shutil.which("pdflatex") is None, reason="pdflatex not installed")
+def test_the_latex_table_compiles(client):
+    t = client.post("/api/latex", json=dict(run="r", table="published", options=dict(text=TABLE, unit="keV"))).json()["tex"]
     pdf, log = latex.compile_pdf(t)
     assert pdf and pdf[:4] == b"%PDF", log[-600:]
 

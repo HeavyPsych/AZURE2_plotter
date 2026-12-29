@@ -183,7 +183,7 @@ export function frame(time) {
   return {
     discs,
     wave: { x: far * ux, y: far * uy, angle: way, shown: Boolean(wave) && after >= 0 },
-    rays: t >= fused && after < 0,
+    rays: t >= fused + MERGE && after < 0,      // not at the first touch: the two are still apart then, and the rays would start inside the large one
     shown: soft(t / 0.8) * soft((TIMES.end - t) / 1.1),
   };
 }
