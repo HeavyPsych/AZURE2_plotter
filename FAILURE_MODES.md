@@ -3,6 +3,27 @@
 Each of these passed a casual check, so each is written down with its symptom, cause and fix.
 Add new ones at the top, in the same form: symptom, cause, fix, and how the fix was checked.
 
+- **Found by a search for bugs before the app became public** (2026-12-29): random clicks and typing in both browsers, odd input to every route, and an installation from nothing.
+  Each fix was checked against the version before it.
+  - *Started from the application menu, the app did not find its packages.* The README installs them into `.venv`, and `start.sh` looked only in a conda environment of one
+    name and in the system's Python ("No module named uvicorn"). It looks in `.venv` first now (`test_the_environment_of_the_readme_is_found_from_the_menu`).
+  - *Files to share named the home folder, and so the user.* Saved figures said `~`, but the layout in the zip, a downloaded layout and the settings of a spectrum had
+    the full path. All say `~` now, and opening one gives the page the full path back (`test_no_file_that_leaves_the_app_names_the_home_folder`).
+  - *Published levels: choosing from the list before the saved tables had come* threw an error, and nothing happened.
+  - *LaTeX: a table was downloaded under the name of another one.* The name of the file followed the kind chosen last, not the one the text was made as.
+  - *Silent failures.* **Copy** in LaTeX, and a name, labels or a removal in **Runs** that could not be saved, said nothing. They say it now.
+  - *A second `_finite` in `server.py` took the place of the first*, and it did not look into tuples: `nan` there gave an error instead of an empty cell.
+  - *A damaged `state/mcmc.json` was written over*, while the other lists are kept beside the new one. It is kept too now (`mcmc.json.damaged`).
+  - *A website open in the same browser could add the example to the run list*: a request without a body needs no permission from the browser. Requests that
+    change something are refused if they come from another website (`test_another_website_cannot_change_anything`).
+- **Shading that fades turned from blue to lilac** (2026-12-29, found while it was built). In **Spectrum** a very wide level fades out now.
+  - Symptom: the faint end of the shading was lilac, seen in the PNG.
+  - Cause: it was drawn as twelve faint layers. Each one is rounded to whole steps of 255, and a blue channel that should lose half a step per layer loses none.
+  - Fix: one image with its own opacity in every row. `test_the_shading_that_fades_keeps_its_colour` fails for the layers.
+- **Background levels are not always above the data** (2026-12-29). "Above the last data point" finds those of ¹³N and p+¹¹B, and none in a ⁷Li+³He fit, where ten of them stand
+  at 21.1 MeV with data up to 21.6. What gives them away is that they share one energy: three or more at the same one count as background now.
+- **A test failed on Windows only, and not every time** (2026-12-29): it saved a deck right after a chain and expected the later date. The clock for files moves in steps of
+  about 16 ms there, so both can have the same one. The test sets the date itself now. With that step imitated on Linux the tests pass.
 - **The rays behind the About tab did not fit the two nuclei** (2026-12-28, seen by the user).
   - Symptom: when the nuclei met, the rays came out of the large one, about 60 px above the place where the two touched.
   - Cause: a moment, not a place. Rays and discs have the same centre to 0.5 px (measured in Chrome at four sizes of the window, in Firefox at two). But the rays came

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { getJSON, postJSON, postBlob, downloadBlob, downloadText } from "./api.js";
-import { useLocalStorage } from "./hooks.js";
+import { useCopy, useLocalStorage } from "./hooks.js";
 import { chosenChannels, tickChannel } from "./latexChoice.js";
 import { Btn, Check, ErrorBox, Num, Row, Section, Problems, Sel, Text, fmt, times } from "./ui.jsx";
 import ScrollPane from "./ScrollPane.jsx";
@@ -25,6 +25,8 @@ export default function LatexTab({ runs }) {
   const [channels, setChannels] = useState([]);
   const [chosen, setChosen] = useState(null); // null = all levels
   const [tex, setTex] = useState("");
+  const [file, setFile] = useState(table);              // the name of its file: that of the table it was made as, whatever is chosen since
+  const [copied, copy] = useCopy(tex);
   const [problems, setProblems] = useState([]);
   const [pdf, setPdf] = useState(null);                 // { url, blob, warnings }: the compiled table, and what does not fit its page
   const [err, setErr] = useState(null);
@@ -60,7 +62,7 @@ export default function LatexTab({ runs }) {
       const options = table === "datasets" ? { ...o, channels: ticked, channels_run: undefined }
         : { ...o, levels: chosen, ...(table === "published" ? { text: lit?.text, source: lit?.source } : {}) };
       const r = await postJSON("/api/latex", { run: id, table, options });
-      setTex(r.tex); setProblems(r.problems || []);
+      setTex(r.tex); setProblems(r.problems || []); setFile(o.label?.replace(/[^\w-]+/g, "_") || table);
       setPdf(null);
     } catch (e) { setErr(e); }
     setBusy(null);
@@ -156,10 +158,11 @@ export default function LatexTab({ runs }) {
       </ScrollPane>
       <ScrollPane as="section" className="center">
         <div className="toolbar slab">
-          <Btn onClick={() => navigator.clipboard.writeText(tex)} disabled={!tex}>Copy</Btn>
-          <Btn onClick={() => downloadText(tex, `${o.label?.replace(/[^\w-]+/g, "_") || table}.tex`, "application/x-tex")} disabled={!tex}>Download .tex</Btn>
+          <Btn onClick={copy} disabled={!tex}>Copy</Btn>
+          <span role="status">{copied ? "Copied" : copied === false ? "The browser did not allow it. Select the text and copy it with Ctrl+C." : ""}</span>
+          <Btn onClick={() => downloadText(tex, `${file}.tex`, "application/x-tex")} disabled={!tex}>Download .tex</Btn>
           <Btn onClick={compile} disabled={!tex} busy={busy === "pdf"}>Compile PDF preview</Btn>
-          {pdf && <Btn onClick={() => downloadBlob(pdf.blob, `${table}.pdf`)}>Download PDF</Btn>}
+          {pdf && <Btn onClick={() => downloadBlob(pdf.blob, `${file}.pdf`)}>Download PDF</Btn>}
           <span className="dim">Preamble needs: amsmath, multirow, hhline, makecell, booktabs, longtable, arydshln, graphicx (arydshln after makecell and longtable)</span>
         </div>
         <Problems list={[...problems, ...(pdf?.warnings || [])]} />

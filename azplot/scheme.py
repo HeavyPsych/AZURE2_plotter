@@ -10,9 +10,11 @@ import csv
 import io
 import math
 
+import numpy as np
 from matplotlib import patheffects
 from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
+from matplotlib.image import AxesImage
 from matplotlib.ticker import AutoMinorLocator
 
 from . import physics, style
@@ -23,11 +25,12 @@ FORMATS = {"pdf": "application/pdf", "svg": "image/svg+xml", "png": "image/png",
            "csv": "text/csv; charset=utf-8"}
 
 DEFAULT = {
-    "type": "scheme", "version": 1, "run": None, "runs": {},
+    "type": "scheme", "version": 2, "run": None, "runs": {},
     # ---- what is drawn
     "levels": None,                # None: every level with channels | list of level indices
     "channels": None,              # None: every particle pair | list of pair keys (gamma pairs allowed)
     "only_decaying": False,        # leave out levels without a width in any of the drawn channels
+    "no_background": False,        # leave out the levels far above the data, and three or more at one energy (Run.background_levels)
     "level_opts": {},              # {"<index>": {"color", "label"}}
     "level_keys": {},              # {"<index>": {"J", "pi", "E"}}: what the chosen levels are, for when the deck changes
     "channel_opts": {},            # {"<pair key>": {"color", "label"}}
@@ -40,12 +43,14 @@ DEFAULT = {
     "energy": True, "decimals": 2, "widths": False,
     "shade": "total",              # total: Gamma_tot | channels: sum over the drawn channels | none
     "shade_color": "#0072B2", "shade_alpha": 0.15,
+    "shade_wide": "fade",          # a width of more than half the range: fade (it fades out a quarter of the range from the level) | full
     # ---- outgoing channels
     "thresholds": True, "threshold_ls": "--", "threshold_lw": 1.2,
     "channel_names": "tex", "threshold_energy": True,    # names: tex | short | none
     "channel_pos": "outside",      # outside: the line runs on past the frame, name above it, energy at its end
                                    # row: name and energy on one row | stacked: name over energy | inside: name in the frame
     "channel_size": None, "channel_tint": False,         # None: font_size; tint: labels in the colour of their line
+    "off_range": True,             # a channel outside the range: its name and energy at the corner of the frame, with a small arrow
     "arrows": False, "arrow_min": 1.0, "arrow_lw": 1.2,  # arrow_min: smallest branching drawn, in %
     # ---- figure
     "width_in": None, "height_in": 6.5,                  # width None: as wide as the drawn columns and their text need
@@ -54,10 +59,11 @@ DEFAULT = {
     "ylabel": "auto", "frame": ["left", "right", "bottom"], "grid": False,                 # frame: the sides drawn
     "font_size": 13, "tick_size": 12, "label_size": 18, "jpi_size": 17, "transparent": False,
 }
+BEFORE = {1: {"shade_wide": "full", "off_range": False}}      # version: how a file from then was drawn, where it does not say
 LINESTYLES = ("-", "--", "-.", ":")
 SIDES = ("left", "right", "top", "bottom")
 _CHANNEL_COLORS = ["#D55E00", "#009E73", "#0072B2", "#CC79A7", "#E69F00", "#56B4E9", "#882255", "#777777", "#332288"]
-_CHOICES = {"arrangement": ("columns", "ladder"), "fit_to": ("levels", "all"), "shade": ("total", "channels", "none"),
+_CHOICES = {"arrangement": ("columns", "ladder"), "fit_to": ("levels", "all"), "shade": ("total", "channels", "none"), "shade_wide": ("fade", "full"),
             "channel_names": ("tex", "short", "none"), "threshold_ls": LINESTYLES,
             "channel_pos": ("outside", "row", "stacked", "inside"), "title_pos": ("bottom", "top"),
             "title_align": ("left", "center", "right"), "jpi_pos": ("top", "bottom")}
@@ -65,6 +71,7 @@ _CHOICES = {"arrangement": ("columns", "ladder"), "fit_to": ("levels", "all"), "
 _NUMBERS = {"bar_lw": (0, 30), "bar_width": (0.05, 1), "decimals": (0, 6), "shade_alpha": (0, 1), "threshold_lw": (0, 20),
             "arrow_min": (0, 100), "arrow_lw": (0, 20), "width_in": (1, 40), "height_in": (1, 40), "font_size": (1, 80),
             "tick_size": (1, 80), "label_size": (1, 80), "jpi_size": (1, 80), "channel_size": (1, 80), "title_size": (1, 80)}
+POINTER = 16                                             # points: room for the arrow of a channel outside the range
 _AUTO = ("width_in", "channel_size", "title_size")       # None: worked out from the rest
 
 
@@ -76,7 +83,8 @@ def normalize(scheme):
     """Every default filled in. ValueError names the first setting that cannot be drawn."""
     if not is_scheme(scheme):
         raise ValueError('not a spectrum file ("type" must be "scheme")')
-    s = _merge(DEFAULT, scheme)
+    version = scheme.get("version")
+    s = _merge({**DEFAULT, **BEFORE.get(version if isinstance(version, int) else None, {})}, scheme)
     for k, allowed in _CHOICES.items():
         if s[k] not in allowed:
             raise ValueError(f"{k} must be one of {', '.join(allowed)}, not {s[k]!r}")
@@ -160,6 +168,9 @@ def select(s, run):
     keys = {p["key"] for p in drawn}
     levels = [lev for lev in levels if math.isfinite(lev["E"])
               and (bool(lev["channels"]) if s["levels"] is None else lev["index"] in s["levels"])]
+    if s["no_background"]:
+        behind = run.background_levels()
+        levels = [lev for lev in levels if lev["index"] not in behind]
     if s["only_decaying"]:
         levels = [lev for lev in levels if width_in(lev, keys) != 0]
     return levels, drawn, pairs
@@ -203,6 +214,20 @@ def spread(want, gap, lo, hi):
 
 
 # ---------------------------------------------------------------- drawing
+def fade(ax, x0, x1, E, color, alpha):
+    """Shading of a level that is wider than half the range: strongest at the level, gone a quarter of the range from it (as far as a
+    width of half the range would reach). One image: many faint layers would each be rounded, and change the colour."""
+    lo, hi = ax.get_ylim()
+    rows = lo + (hi - lo) * (np.arange(400) + 0.5) / 400
+    rgba = np.zeros((400, 1, 4))
+    rgba[..., :3] = to_rgba(color)[:3]
+    rgba[:, 0, 3] = alpha * np.clip(1 - np.abs(rows - E) / ((hi - lo) / 4), 0, None)
+    q = AxesImage(ax, extent=(x0, x1, lo, hi), origin="lower", interpolation="nearest", zorder=1)
+    q.set_data(rgba)
+    ax.add_image(q)                                # not imshow: it would set the limits and the aspect of the axes
+    q.set_clip_path(ax.patch)
+
+
 def build(scheme, get_run):
     s = normalize(scheme)
     run = get_run(s["run"])
@@ -266,7 +291,9 @@ def build(scheme, get_run):
         arrows = []
         for lev in col:
             shade = {"total": lev["total_width"], "channels": width_in(lev, keys), "none": 0}[s["shade"]]
-            if shade > 0:
+            if shade > (hi - lo) / 2 and s["shade_wide"] == "fade":
+                fade(ax, c - half, c + half, lev["E"], s["shade_color"], s["shade_alpha"])
+            elif shade > 0:
                 ax.fill_between([c - half, c + half], max(lo, lev["E"] - shade / 2), min(hi, lev["E"] + shade / 2),
                                 color=s["shade_color"], alpha=s["shade_alpha"], lw=0, zorder=1)
             ax.plot([c - half, c + half], [lev["E"]] * 2, color=lopt(lev).get("color") or s["bar_color"], lw=s["bar_lw"],
@@ -286,12 +313,16 @@ def build(scheme, get_run):
 
     # ---- thresholds: (energy, name, energy as text, colour). Lines and labels are drawn once the layout is known.
     labels = []
-    for p in drawn:
-        if s["thresholds"] and lo <= p["threshold"] <= hi:
+    for p in drawn if s["thresholds"] else []:
+        if lo <= p["threshold"] <= hi or s["off_range"]:
             t = copt[p["key"]].get("label") or {"tex": p["tex"], "short": p["short"], "none": ""}[s["channel_names"]]
             labels.append((p["threshold"], _tex(t, warnings, f"label of {p['short']}") if t else "",
                            f"{p['threshold']:.{s['decimals']}f}" if s["threshold_energy"] else "", color[p["key"]]))
     labels.sort(key=lambda t: t[0])
+    # those outside the range: (rows from the frame, down or up; the text; its colour), the nearest one first
+    texts = lambda some: [("  ".join(x for x in (n, e) if x), c) for _, n, e, c in some if n or e]      # noqa: E731
+    beyond = {-1: texts([t for t in reversed(labels) if t[0] < lo]), 1: texts([t for t in labels if t[0] > hi])}
+    labels = [t for t in labels if lo <= t[0] <= hi]
 
     # ---- text at the levels. Its heights depend on the final axes, so it is placed after the layout.
     def text_of(lev):
@@ -325,14 +356,26 @@ def build(scheme, get_run):
 
     fig.draw_without_rendering()
     box = ax.get_window_extent()
+    csize, where = s["channel_size"] or s["font_size"], s["channel_pos"]
+    line_h = csize * 1.35
+    # the channels outside the range stand below and above the frame: more margin there, if the title and J^pi do not need it anyway
+    have = {-1: box.y0 / fig.dpi * 72, 1: (fig.bbox.y1 - box.y1) / fig.dpi * 72}
+    more = {k: max(0, len(v) * line_h + 4 - have[k]) / 72 / fig.get_figheight() if v else 0 for k, v in beyond.items()}
+    if sum(more.values()) > 0.4:
+        warnings.append("the figure is too low for the channels outside its range: make it higher, or leave some of them out")
+        more = {k: v * 0.4 / sum(more.values()) for k, v in more.items()}
+    upright = (more[-1], 1 - more[-1] - more[1])     # the lower edge and the height of what the layout may fill
+    if any(more.values()):
+        fig.get_layout_engine().set(rect=(0, upright[0], 1, upright[1]))
+        fig.draw_without_rendering()
+        box = ax.get_window_extent()
     margins = fig.get_figwidth() - box.width / fig.dpi
     pt = box.height / fig.dpi * 72 / (hi - lo)       # points per MeV
 
     # ---- channel labels: how much room they need inside the frame (inner) and right of it (outer)
-    csize, where = s["channel_size"] or s["font_size"], s["channel_pos"]
     ink = lambda c: c if s["channel_tint"] else "#000000"                # noqa: E731
     on_line = where in ("outside", "inside")                             # the name stands on the line
-    line_h, taken, spots = csize * 1.35, [], []
+    taken, spots = [], []
     for T, name, _, c in labels if on_line else []:
         if not name:
             continue
@@ -364,6 +407,7 @@ def build(scheme, get_run):
     # a line that already runs on past the frame needs no tie to its energy, unless some energy had to move
     end_gap = 16 if moved or not reach else 5
     outer = reach + ((end_gap / 72 + max(wide(t, csize) for _, t, _ in ends)) if ends else 0)
+    outer = max([outer] + [POINTER / 72 + wide(t, csize) for v in beyond.values() for t, _ in v])
 
     text_w = max([wide(text_of(v), s["font_size"]) for v in visible if text_of(v)], default=0)
     jpi_w = max([wide(physics.jpi_tex(v["J"], v["pi"]), s["jpi_size"] * (0.85 if ladder else 1)) for v in visible], default=0)
@@ -395,7 +439,7 @@ def build(scheme, get_run):
         ax.set_xlim(-0.5 - spare, -0.5 - spare + axes_w / unit)
     if tight:
         warnings.append("the figure is too narrow for its labels: make it wider, or clear the width box")
-    fig.get_layout_engine().set(rect=(0, 0, 1 - kept / fig.get_figwidth(), 1))
+    fig.get_layout_engine().set(rect=(0, upright[0], 1 - kept / fig.get_figwidth(), upright[1]))
     fig.draw_without_rendering()
     fig.set_layout_engine("none")
     box = ax.get_window_extent()
@@ -412,6 +456,16 @@ def build(scheme, get_run):
         ax.annotate(t, (1, T), (along if reach else -along, -gap if below else gap), xycoords=side, textcoords="offset points",
                     ha="left" if reach else "right", va="top" if below else "bottom", zorder=6, fontsize=csize, color=ink(c),
                     path_effects=halo, annotation_clip=False)
+
+    for way, some in beyond.items():
+        for n, (t, c) in enumerate(some):
+            edge, y = ((1, int(way > 0)), way * (n + 0.5) * line_h)
+            ax.annotate(t, edge, (POINTER, y), xycoords="axes fraction", textcoords="offset points", ha="left", va="center", fontsize=csize,
+                        color=ink(c), annotation_clip=False)
+            by = way * line_h * fig.dpi / 72 / box.height                    # one row, in axes heights
+            x = 1 + 0.55 * POINTER * fig.dpi / 72 / box.width
+            ax.annotate("", (x, edge[1] + by * (n + 0.88)), (x, edge[1] + by * (n + 0.12)), xycoords="axes fraction", annotation_clip=False,
+                        arrowprops=dict(arrowstyle="-|>,head_width=0.18,head_length=0.36", color=c, lw=s["arrow_lw"], shrinkA=0, shrinkB=0))
 
     def place(items, size, x_text, x_mark, colors, tie=True):
         """Move apart the labels that would touch, and tie each one to its energy with a thin line."""
@@ -448,6 +502,7 @@ def build(scheme, get_run):
                 ax.annotate(t, (c, lev["E"]), (0, dy), textcoords="offset points", ha="center", va=va, zorder=6,
                             path_effects=halo, annotation_clip=False)
     info = dict(warnings=sorted(set(warnings)), ylim=[lo, hi], n_levels=len(visible),
+                background=sorted(run.background_levels()),
                 hidden_levels=[lev["index"] for lev in levels if not lo <= lev["E"] <= hi],
                 hidden_channels=[p["key"] for p in drawn if not lo <= p["threshold"] <= hi],
                 colors={str(k): v for k, v in color.items()})

@@ -71,7 +71,7 @@ with the parameters that come with it. They are not a new fit. The MCMC picture 
 
 | Tab | What you get |
 |---|---|
-| **About** | The way in: what each tab does, the steps to a first figure, why the app was made, how to help, and the BibTeX entry of the AZURE2 paper |
+| **About** | The way in: what each tab does, the steps to a first figure, why the app was made, how to help, and how to cite the app and AZURE2 |
 | **Runs** | A list of your AZURE2 runs, each with its level scheme |
 | **Figure** | Cross sections, S-factors and [angular distributions](docs/user-guide.md#angular-distributions) with data, fits and extrapolations, also [at an energy between the measured ones](docs/user-guide.md#angular-distributions), in any grid of panels, as PDF, PNG or SVG. The [fits of several runs](docs/user-guide.md#fits-of-several-runs) to the same data go into the whole grid at once. [Resonance markers](docs/user-guide.md#resonance-markers) show your levels, coloured by J<sup>π</sup> if you like |
 | **Figure**, [Plotly view](docs/plotly-view.md) | The same figure made interactive, plus 3D surfaces, heat maps and an angle slider, all with [resonance markers](docs/plotly-view.md#mark-the-resonances), as HTML, PDF, PNG or SVG |
@@ -215,10 +215,10 @@ the message you saw, your system, and the output of `python start.py --check`. I
 
 R. E. Azuma *et al.*, Phys. Rev. C **81**, 045805 (2010), [doi:10.1103/PhysRevC.81.045805](https://doi.org/10.1103/PhysRevC.81.045805).
 
-The **About** tab copies the BibTeX entry.
-
 **This app:** if it helped you with a publication, please cite it too, with the version you used. **Cite this repository**, at the right of
 its page on GitHub, gives the entry in APA style and as BibTeX. It is made from [CITATION.cff](CITATION.cff).
+
+The **About** tab copies both BibTeX entries.
 
 ## Contribute
 

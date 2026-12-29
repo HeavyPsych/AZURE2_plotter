@@ -411,6 +411,8 @@ export default function FigureTab({ meta, runs, active = true }) {
     const at = new URL(window.location.href);
     if (at.searchParams.has("layout")) { at.searchParams.delete("layout"); window.history.replaceState(null, "", at); }
   });
+  const download = () => run("downloadLayout", async () =>       // share: with ~ for the home folder
+    downloadText(JSON.stringify(await postJSON("/api/normalize?share=1", embedRuns(lay, runs)), null, 1), `${layName}.layout.json`, "application/json"));
   const upload = (file) => run("upload", async () => {
     const L = await postJSON("/api/normalize", JSON.parse(await file.text()));
     hist.set(startOf(remapRuns(L, runs), "upload"), { coalesce: false });
@@ -456,7 +458,7 @@ export default function FigureTab({ meta, runs, active = true }) {
           <div className="btns">
             <Btn onClick={saveLayout} busy={busy === "saveLayout"}>Save</Btn>
             <Sel value="" options={[["", "Open…"], ...layouts.map((l) => [l.name, l.name])]} onChange={(v) => v && loadLayout(v)} />
-            <Btn onClick={() => downloadText(JSON.stringify(embedRuns(lay, runs), null, 1), `${layName}.layout.json`, "application/json")}>Download</Btn>
+            <Btn onClick={download} busy={busy === "downloadLayout"}>Download</Btn>
             <label className="btn">Upload<input type="file" accept=".json" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) upload(f); }} /></label>
           </div>
           <div className="btns">
@@ -516,7 +518,7 @@ export default function FigureTab({ meta, runs, active = true }) {
             <Row label="Margins" title="edges of the panel area, as a fraction of the figure (0 to 1)">
               {["left", "right", "bottom", "top"].map((k) => (
                 <Cap key={k} label={k}>
-                  <Num value={F.margins[k]} step={0.01} min={0} max={1} width={52} onChange={(v) => setF("margins", { ...F.margins, [k]: v })} />
+                  <Num value={F.margins[k]} step={0.01} min={0} max={1} clip width={52} onChange={(v) => setF("margins", { ...F.margins, [k]: v })} />
                 </Cap>
               ))}
             </Row>

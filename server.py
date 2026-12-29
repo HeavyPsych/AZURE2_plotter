@@ -37,9 +37,9 @@ import mcmc_api
 # server when they differ, and the page says so.
 CODE = codehash.code_hash()
 
-from azplot import angular, chain_fig, chain_look, chain_stats, latex, markers, outputs, physics, plotly_fig, published, render, report, scheme, style
+from azplot import angular, chain_fig, chain_look, chain_stats, latex, markers, names, outputs, physics, plotly_fig, published, render, report, scheme, style
 from azplot.azr import find_decks_for_output
-from azplot.export import BOTH, export_layout, figure_files, layout_file
+from azplot.export import BOTH, export_layout, figure_files, layout_file, opened, shareable
 from azplot.run import Run, pair_levels
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -76,6 +76,24 @@ class SafeJSONResponse(JSONResponse):
 app = FastAPI(title="AZURE2 Plotter", default_response_class=SafeJSONResponse)
 # only answer requests addressed to this machine by name (blocks DNS-rebinding pages)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])
+
+
+class OwnPagesOnly:
+    """A website that is open in the same browser can send requests here too. Its answer stays hidden from it, but the request would be carried
+    out: so what can change something is refused unless it comes from a page of this computer, or from a program, which names no origin."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] not in ("GET", "HEAD", "OPTIONS"):
+            origin = dict(scope["headers"]).get(b"origin")
+            if origin is not None and urllib.parse.urlsplit(origin.decode("latin-1")).hostname not in ("127.0.0.1", "localhost"):
+                return await SafeJSONResponse({"detail": "This request came from another website."}, status_code=403)(scope, receive, send)
+        return await self.app(scope, receive, send)
+
+
+app.add_middleware(OwnPagesOnly)
 
 
 @app.exception_handler(Exception)
@@ -281,16 +299,23 @@ def delete_run(run_id: str):
     return dict(ok=True)
 
 
+def _for_page(d, tex="tex"):
+    """The names of a channel as the page writes them: html the full one, short_html the short one (azplot/names.py)"""
+    d.update({to: names.html(d[k]) for to, k in (("html", tex), ("short_html", "short_tex")) if d.get(k)})
+    return d
+
+
 @app.get("/api/runs/{run_id}/segments")
 def run_segments(run_id: str):
     spec, r = registry_run(run_id)
     segs, problems = r.segments()
     for s in segs:
         s["segment_key"] = render.segment_key(r, s["order"])
+        _for_page(s, "channel_tex")
         seg = r.deck.active_data_segments()[s["order"] - 1]
         s["band"] = os.path.exists(outputs.output_file(r.output_dir, *outputs.segment_output_key(seg), "out") + ".band")
         s.pop("path", None)
-    pairs = [r.pair_info(k) for k in sorted(r.deck.pairs)]
+    pairs = [_for_page(r.pair_info(k)) for k in sorted(r.deck.pairs)]
     return dict(segments=segs, problems=problems, extrap=r.extrap_blocks(), angular=angular.offered(r), pairs=pairs, spec=spec)
 
 
@@ -322,7 +347,10 @@ def run_results(run_id: str):
     chi, segs = r.chi_file(), r.with_chi_file(r.segments()[0])
     for s in segs:
         s.pop("path", None)
+        _for_page(s, "channel_tex")
     sm = r.summary()
+    for c in sm["channels"]:
+        _for_page(c)
     return dict(summary=sm, segments=segs, chi_file=None if chi is None else
                 dict(format=chi["format"], total=chi["total"], stale=chi["stale"], mtime=chi["mtime"],
                      rows=len(chi["rows"])), status=r.status(), problems=sm["problems"], left_out=r.left_out())
@@ -335,7 +363,7 @@ def run_levels(run_id: str, observed: int = 1):
         return dict(levels=None, note="no parameters.out in this run")
     rows = r.wigner_rows(observed=bool(observed))
     pairs = {k: r.pair_info(k) for k in r.deck.pairs}
-    return dict(levels=rows, problems=r.level_notes(), pairs={str(k): dict(short=v["short"], tex=v["tex"]) for k, v in pairs.items()})
+    return dict(levels=rows, problems=r.level_notes(), pairs={str(k): _for_page({f: v[f] for f in ("short", "tex", "short_tex")}) for k, v in pairs.items()})
 
 
 # ------------------------------------------------------------------ published levels, typed by the user (azplot/published.py)
@@ -391,16 +419,7 @@ def compare_published(run_id: str, body: dict = Body(...)):
     for q in out:
         if q["pub"]:
             q["pub"] = {**{k: v for k, v in q["pub"].items() if k != "_G"}, "G_text": published.in_unit(q["pub"], unit)}
-    return _finite(dict(rows=out, bad=bad, levels=len(r.levels() or []), fixed=bool(fixed) and len(fixed) == len(r.levels() or [])))
-
-
-def _finite(v):
-    """nan and infinity as null: JSON has no word for them"""
-    if isinstance(v, dict):
-        return {k: _finite(x) for k, x in v.items()}
-    if isinstance(v, list):
-        return [_finite(x) for x in v]
-    return None if isinstance(v, float) and not math.isfinite(v) else v
+    return dict(rows=out, bad=bad, levels=len(r.levels() or []), fixed=bool(fixed) and len(fixed) == len(r.levels() or []))
 
 
 @app.get("/api/runs/{run_id}/report")
@@ -448,14 +467,15 @@ def compare(a: str, b: str):
         for ch in S["channels"]:
             joined.setdefault(tuple(to(k) for k in ch.pop("pair")), {})[side] = ch
     order = lambda q: ((q.get("a") or q["b"])["place"], "a" not in q)
-    channels = [dict(name=" / ".join(dict.fromkeys(q[k]["channel"] for k in "ab" if k in q)),
+    both_names = lambda q, get: " / ".join(dict.fromkeys(get(q[k]) for k in "ab" if k in q))
+    channels = [dict(name=both_names(q, lambda c: c["channel"]), html=both_names(q, lambda c: names.html(c["tex"])),
                      **{k: dict(chi2=q[k]["chi2"], n=q[k]["n"]) if k in q else None for k in "ab"}) for q in sorted(joined.values(), key=order)]
     places = {k: i for i, (k, _) in enumerate(sorted(joined.items(), key=lambda t: order(t[1])))}
     per_n = lambda s: s["chi2"] / s["n"] if s and s.get("chi2") is not None else None
     segs = []
     for k in [*ma, *(k for k in mb if k not in ma)]:         # those of run A, then those that only run B has
         s, t = ma.get(k), mb.get(k)
-        segs.append(dict({f: (s or t)[f] for f in ("channel", "label", "angle", "isdiff", "dist", "theta_range", "source", "file")},
+        segs.append(dict({f: _for_page(s or t, "channel_tex")[f] for f in ("channel", "html", "short_html", "label", "angle", "isdiff", "dist", "theta_range", "source", "file")},
                          place=places.get(k[1:3]), n_a=s["n"] if s else None, chi2n_a=per_n(s), n_b=t["n"] if t else None, chi2n_b=per_n(t)))
     same = lambda c, d: (of_b(c["R"]), c["l"], c.get("mult"), c["s"]) == (d["R"], d["l"], d.get("mult"), d["s"])
     value = lambda c: None if c is None else c["width"] if c["width"] is not None else c["anc"]
@@ -465,8 +485,9 @@ def compare(a: str, b: str):
         both = [(c, next((d for d in cb if same(c, d)), None)) for c in ca] + \
             [(None, d) for d in cb if not any(same(c, d) for c in ca)]
         # a width (MeV) and an ANC (fm^-1/2) of the same channel are different quantities: kind_b says so
+        name = lambda c, d: (ra if c else rb).pair_info((c or d)["R"])
         chans = [dict({k: (c or d).get(k) for k in ("R", "l", "mult", "s", "kind")}, kind_b=d["kind"] if d else None,
-                      pair=(ra if c else rb).pair_info((c or d)["R"])["short"], a=value(c), b=value(d)) for c, d in both]
+                      pair=name(c, d)["short"], html=names.html(name(c, d)["tex"]), a=value(c), b=value(d)) for c, d in both]
         z = x or y
         levels.append(dict(J=z["J"], pi=z["pi"], E_a=x["E"] if x else None, E_b=y["E"] if y else None, channels=chans,
                            total_a=x["total_width"] if x else None, total_b=y["total_width"] if y else None))
@@ -655,9 +676,10 @@ def scheme_preview(body: dict = Body(...)):
 
 
 @app.post("/api/scheme/normalize")
-def scheme_normalize(body: dict = Body(...)):
+def scheme_normalize(body: dict = Body(...), share: int = 0):
+    """As normalize_layout"""
     try:
-        return scheme.normalize(body)
+        return (shareable if share else opened)(scheme.normalize(body))
     except Exception as e:
         _err(e)
 
@@ -731,23 +753,6 @@ def latex_pdf(body: dict = Body(...)):
 
 
 # ------------------------------------------------------------------ layouts
-def _home_as_tilde(path):
-    home = os.path.expanduser("~")
-    return "~" + path[len(home):].replace(os.sep, "/") if path == home or path.startswith(home + os.sep) else path
-
-
-def _tilde_as_home(path):
-    return os.path.normpath(os.path.expanduser(path)) if path.startswith("~") else path
-
-
-def _with_run_paths(layout, change):
-    """The layout with its runs' folders and decks changed. Saved layouts say ~ for the home folder, so that sharing one
-    does not give away the user name; the page compares paths with the run list, so it gets full ones."""
-    runs = {k: dict(r, **{f: change(r[f]) for f in ("output_dir", "deck") if isinstance(r.get(f), str)})
-            if isinstance(r, dict) else r for k, r in (layout.get("runs") or {}).items()}
-    return dict(layout, runs=runs)
-
-
 def _layout_path(name):
     safe = re.sub(r"[^\w.-]+", "_", name.strip()).removesuffix(".json").removesuffix(".layout")
     if not re.search(r"[^\W_]", safe):
@@ -772,7 +777,7 @@ def get_layout(name: str):
         raise HTTPException(404, name)
     with open(p, encoding="utf-8") as f:
         layout = render.normalize(json.load(f))   # hand-written layouts may leave fields out
-    return _with_run_paths(layout, _tilde_as_home)
+    return opened(layout)
 
 
 @app.put("/api/layouts")                 # the name as a parameter: one with a slash cannot be part of the address
@@ -782,7 +787,7 @@ def put_layout(name: str, layout: dict = Body(...), replace: int = 1):
     if not replace and os.path.exists(p):
         raise HTTPException(409, f"There is a saved figure named {os.path.basename(p)[:-5]} already.")
     try:
-        text = json.dumps(_with_run_paths(render.normalize(layout), _home_as_tilde), indent=1)
+        text = json.dumps(shareable(render.normalize(layout)), indent=1)
     except Exception as e:
         _err(e)
     tmp = f"{p}.{os.urandom(4).hex()}.tmp"          # the saved layout stays as it is until the new one is complete
@@ -805,8 +810,9 @@ def delete_layout(name: str):
 
 
 @app.post("/api/normalize")
-def normalize_layout(layout: dict = Body(...)):
-    return render.normalize(layout)
+def normalize_layout(layout: dict = Body(...), share: int = 0):
+    """Every field filled in. share: as a file to download, otherwise as the page needs a file that it opens"""
+    return (shareable if share else opened)(render.normalize(layout))
 
 
 # ------------------------------------------------------------------ MCMC

@@ -8,6 +8,7 @@ import { angleText } from "./layout.js";
 import { changeOf, compareColumns, levelColumns, nextSort, pct, sortLevels, sumOf } from "./levels.js";
 import ScrollPane from "./ScrollPane.jsx";
 import LevelScheme, { Jpi } from "./LevelScheme.jsx";
+import Tex from "./Tex.jsx";
 
 const heat = (v) => (v == null ? "" : v > 50 ? "h4" : v > 20 ? "h3" : v > 5 ? "h2" : v > 2 ? "h1" : "");
 
@@ -15,6 +16,9 @@ const heat = (v) => (v == null ? "" : v > 50 ? "h4" : v > 20 ? "h3" : v > 5 ? "h
 // Points in no segment, because a limit in the deck was rounded
 const leftOutText = (q) => `${q.n} of ${q.of} points of ${q.file} are in no segment, so AZURE2 fits without them: they lie up to ${q.most.toPrecision(1)}° outside a limit that was rounded in the deck `
   + `(segment${q.segments.length > 1 ? "s" : ""} ${q.segments.slice(0, 8).join(", ")}${q.segments.length > 8 ? ` and ${q.segments.length - 8} more` : ""})`;
+
+// A data set: the name of its channel, then who measured it
+const SetName = ({ s }) => (s.label.startsWith(s.channel) ? <><Tex html={s.short_html} />{s.label.slice(s.channel.length)}</> : s.label);
 
 const FAR = 2;           // errors: a free norm that moved further is marked
 export function normsText(rows) {
@@ -56,7 +60,7 @@ function Chi2View({ runId, running, at }) {
         <thead><tr><th>channel</th><th>N</th><th>χ²</th><th>χ²/N</th></tr></thead>
         <tbody>
           {S.channels.map((c) => (
-            <tr key={c.channel}><td>{c.channel}</td><td>{c.n}</td><td>{fmt(c.chi2, 6)}</td><td className={heat(over(c.chi2, c.n))}>{fmt(over(c.chi2, c.n), 4)}</td></tr>
+            <tr key={c.channel}><td><Tex html={c.html} /></td><td>{c.n}</td><td>{fmt(c.chi2, 6)}</td><td className={heat(over(c.chi2, c.n))}>{fmt(over(c.chi2, c.n), 4)}</td></tr>
           ))}
           <tr className="total"><td>total</td><td>{S.n}</td><td>{fmt(S.total_chi2, 6)}</td><td>{fmt(over(S.total_chi2, S.n), 4)}</td></tr>
         </tbody>
@@ -77,8 +81,8 @@ function Chi2View({ runId, running, at }) {
         <tbody>
           {sorted.map((s) => (
             <tr key={s.order}>
-              <td>{s.order}</td><td>{s.channel}</td><td>{angleText(s)}</td>
-              <td title={s.file}>{s.label}</td><td>{s.n}</td><td>{fmt(s.chi2, 5)}</td>
+              <td>{s.order}</td><td><Tex html={s.html} /></td><td>{angleText(s)}</td>
+              <td title={s.file}><SetName s={s} /></td><td>{s.n}</td><td>{fmt(s.chi2, 5)}</td>
               <td className={heat(s.chi2n)}>{fmt(s.chi2n, 4)}</td>
               <Norm s={s} />
               <td className={s.chi2_file != null && s.chi2 != null && Math.abs(s.chi2_file - s.chi2) > 1e-3 * Math.max(1, s.chi2) ? "bad" : "dim"}>
@@ -148,7 +152,7 @@ function LevelsView({ runId, at, updated, onSpectrum }) {
                 <tr key={k} ref={k === 0 ? (el) => { rows.current[l.index] = el; } : undefined} className={(k === 0 ? "lev-first" : "") + (l.index === picked ? " picked" : "")}>
                   {k === 0 && <td rowSpan={l.channels.length + 1}>{l.E.toFixed(4)}</td>}
                   {k === 0 && <td rowSpan={l.channels.length + 1}><Jpi l={l} /></td>}
-                  <td>{res.pairs[c.R]?.short || c.R}</td>
+                  <td>{res.pairs[c.R] ? <Tex html={res.pairs[c.R].html} /> : c.R}</td>
                   <td>{c.kind}</td>
                   <td>{c.kind === "gamma" ? c.mult : c.l}</td><td>{c.s}</td>
                   <td>{fmt(c.g_int, 5)}</td>
@@ -219,7 +223,7 @@ function CompareView({ runs, a }) {
             <thead><tr><th>channel</th><th>χ²/N A</th><th>χ²/N B</th></tr></thead>
             <tbody>
               {res.channels.map((c) => (
-                <tr key={c.name}><td>{c.name}</td>{[c.a, c.b].map((x, k) => <td key={k}>{fmt(over(x?.chi2, x?.n), 4)}</td>)}</tr>
+                <tr key={c.name}><td><Tex html={c.html} /></td>{[c.a, c.b].map((x, k) => <td key={k}>{fmt(over(x?.chi2, x?.n), 4)}</td>)}</tr>
               ))}
               <tr className="total"><td>total</td><td>{fmt(over(res.summary_a.total_chi2, res.summary_a.n), 4)}</td><td>{fmt(over(res.summary_b.total_chi2, res.summary_b.n), 4)}</td></tr>
             </tbody>
@@ -234,7 +238,7 @@ function CompareView({ runs, a }) {
             <thead><tr>{th("i", "#")}{th("channel", "ch")}{th("angle", "θ")}{th("label", "segment")}{th("chi2n_a", "χ²/N A")}{th("chi2n_b", "χ²/N B")}{th("d", "Δ (B−A)")}</tr></thead>
             <tbody>
               {sorted.map((s) => (
-                <tr key={s.i}><td>{s.i + 1}</td><td>{s.channel}</td><td>{angleText(s)}</td><td>{s.label}</td>
+                <tr key={s.i}><td>{s.i + 1}</td><td><Tex html={s.html} /></td><td>{angleText(s)}</td><td><SetName s={s} /></td>
                   <td>{fmt(s.chi2n_a, 4)}</td><td>{fmt(s.chi2n_b, 4)}</td>
                   <td className={s.d == null ? "" : s.d < 0 ? "good" : "bad"}>{fmt(s.d, 3)}</td></tr>
               ))}
@@ -258,7 +262,7 @@ function CompareView({ runs, a }) {
                         {k === 0 && <td rowSpan={l.channels.length + 1}><Jpi l={l} /></td>}
                         {k === 0 && <td rowSpan={l.channels.length + 1}>{l.E_a != null ? l.E_a.toFixed(3) : "–"}</td>}
                         {k === 0 && <td rowSpan={l.channels.length + 1}>{l.E_b != null ? l.E_b.toFixed(3) : "–"}</td>}
-                        <td>{c.pair}</td><td>{c.kind === "gamma" ? c.mult : c.l}</td><td>{c.s}</td>
+                        <td><Tex html={c.html} /></td><td>{c.kind === "gamma" ? c.mult : c.l}</td><td>{c.s}</td>
                         <td>{strength(c.a, c.kind)}</td><td>{strength(c.b, c.kind_b)}</td>
                         <td className={p != null && Math.abs(p) > 50 ? "flag" : ""}>{p == null ? "–" : `${p > 0 ? "+" : ""}${p.toFixed(1)}%`}</td>
                       </tr>

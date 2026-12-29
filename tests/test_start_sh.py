@@ -5,6 +5,7 @@ passed them, and the page stayed blank after the reboot (2026-12-12).
 start.sh also restarts a server older than its Python code (2026-12-17, see the second half)."""
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -34,6 +35,8 @@ def tree(tmp_path):
         (web / p).parent.mkdir(parents=True, exist_ok=True)
         (web / p).write_text(text)
     t_src, t_dist = 1_700_000_000, 1_700_000_100
+    (tmp_path / "CITATION.cff").write_text("title: x")        # the About tab takes the citation from it
+    os.utime(tmp_path / "CITATION.cff", (t_src, t_src))
     for root, dirs, files in os.walk(web):         # directories too: find compares their mtimes as well
         for f in files + dirs:
             os.utime(os.path.join(root, f), (t_src, t_src) if "dist" not in root else (t_dist, t_dist))
@@ -69,9 +72,10 @@ def test_broken_build_needs_rebuilding(tree, damage, why):
     assert check(tree) == (1, f"page needs building: {why}")
 
 
-def test_newer_sources_need_rebuilding(tree):
-    os.utime(tree / "web/src/main.jsx", None)    # now
-    assert check(tree) == (1, "page needs building: web/src/main.jsx is newer than the build")
+@pytest.mark.parametrize("source", ["web/src/main.jsx", "CITATION.cff"])
+def test_newer_sources_need_rebuilding(tree, source):
+    os.utime(tree / source, None)                # now
+    assert check(tree) == (1, f"page needs building: {source} is newer than the build")
 
 
 # ------------------------------------------------------------------ a server older than its Python code
@@ -389,3 +393,22 @@ def test_new_packages_are_installed_before_the_build(app, npm, installed, want):
     said = npm(installed)
     sh(app, "--no-browser")
     assert said.read_text().split() == want
+
+
+def test_the_environment_of_the_readme_is_found_from_the_menu(tmp_path):
+    """The README installs the packages into .venv, and a start from the application menu knows of no activated environment"""
+    shutil.copy(os.path.join(HERE, "start.sh"), tmp_path / "start.sh")
+    text = (tmp_path / "start.sh").read_text(encoding="utf-8")
+    (tmp_path / "ask.sh").write_text(re.search(r"^pick_python\(\) \{.*?^\}", text, re.M | re.S)[0] + "\npick_python\n", encoding="utf-8")
+
+    def python(**env):
+        return subprocess.run(["bash", "ask.sh"], cwd=tmp_path, env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path / "home"), "HERE": str(tmp_path), **env},
+                              capture_output=True, text=True).stdout.strip()
+    conda, own = tmp_path / "home/miniconda3/envs/AZURE2/bin/python3", tmp_path / ".venv/bin/python3"
+    assert python().endswith("/python3") and str(tmp_path) not in python()
+    for f in (conda, own):
+        f.parent.mkdir(parents=True)
+        f.write_text("#!/bin/sh\n")
+        f.chmod(0o755)
+        assert python() == str(f)
+    assert python(AZPLOT_PYTHON="/x/python") == "/x/python"

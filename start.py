@@ -70,6 +70,7 @@ def build_problem(root=HERE):
         return "web/dist/index.html names no script"
     built = os.path.getmtime(index)
     sources = [os.path.join(web, "index.html"), os.path.join(web, "package.json")]
+    sources += [f for f in [os.path.join(root, "CITATION.cff")] if os.path.exists(f)]      # the About tab has the citation from it
     for folder in ("src", "public"):
         for d, _, files in os.walk(os.path.join(web, folder)):
             sources += [d, *(os.path.join(d, f) for f in files)]

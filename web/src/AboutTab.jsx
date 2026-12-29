@@ -3,8 +3,10 @@
 // the letters means something: less and before are narrow, more and now are wide.
 import { useEffect, useState } from "react";
 import { version } from "../package.json";
-import { BIBTEX, CHANGES, EXAMPLE, LINKS, PATH, STEPS, begin, parts } from "./about.js";
+import CFF from "../../CITATION.cff?raw";
+import { BIBTEX, CHANGES, EXAMPLE, LINKS, PATH, STEPS, begin, citation, parts } from "./about.js";
 import AboutWindows from "./AboutWindows.jsx";
+import { useCopy } from "./hooks.js";
 import { Btn } from "./ui.jsx";
 import ScrollPane from "./ScrollPane.jsx";
 
@@ -15,13 +17,22 @@ let opened = false;      // the headline moves once, the first time the tab is o
 
 const STAR = <svg className="star" viewBox="0 0 100 91" aria-hidden="true"><polygon points="50.0,0.0 62.3,33.0 97.6,34.5 70.0,56.5 79.4,90.5 50.0,71.0 20.6,90.5 30.0,56.5 2.4,34.5 37.7,33.0" /></svg>;
 
+const APP = citation(CFF);
+
+function CopyBibtex({ of, text }) {
+  const [copied, copy] = useCopy(text);
+  return (
+    <>
+      <div className="btns"><Btn onClick={copy} title={`the entry of ${of} for a .bib file`}>Copy BibTeX</Btn>
+        <span role="status">{copied ? "Copied" : copied === false ? "The browser did not allow it. Copy it from here:" : ""}</span></div>
+      {copied === false && <pre className="mono">{text}</pre>}
+    </>
+  );
+}
+
 export default function AboutTab({ build, runs, loaded, onTab }) {
   const [first] = useState(() => !opened);
   useEffect(() => { opened = true; }, []);
-  const [copied, setCopied] = useState(null);      // null, true, or false when the browser does not allow it
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(BIBTEX); setCopied(true); } catch { setCopied(false); }
-  };
   return (
     <ScrollPane className="page">
       <div className="about">
@@ -115,13 +126,17 @@ export default function AboutTab({ build, runs, loaded, onTab }) {
           </div>
         </section>
 
-        <div className="floor halves">
+        <div className="floor thirds">
+          <section>
+            <h2>Cite the app</h2>
+            <p>If the app helped you with a publication, please cite it with the version you used: {APP.authors}, <i>{APP.title}</i>, version {APP.version} ({APP.year}),{" "}
+              <a className="link" href={APP.url} target="_blank" rel="noopener noreferrer">{APP.url.replace("https://", "")}</a>.</p>
+            <CopyBibtex of="the app" text={APP.bibtex} />
+          </section>
           <section>
             <h2>Cite AZURE2</h2>
             <p>If you publish results obtained with AZURE2, cite its paper: R. E. Azuma <i>et al.</i>, <A to="paper" className="link whole">Phys. Rev. C <b>81</b>, 045805 (2010)</A>.</p>
-            <div className="btns"><Btn onClick={copy}>Copy BibTeX</Btn>
-              <span role="status">{copied ? "Copied" : copied === false ? "The browser did not allow it. Copy it from here:" : ""}</span></div>
-            {copied === false && <pre className="mono">{BIBTEX}</pre>}
+            <CopyBibtex of="the AZURE2 paper" text={BIBTEX} />
           </section>
           <section>
             <h2>Your version</h2>

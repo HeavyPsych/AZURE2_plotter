@@ -62,7 +62,7 @@ finds a server that the other started. `start.sh` does more than start the serve
 - **It restarts an outdated server.** Python code is read only when the server starts, so the server reports a hash of its code
   ([codehash.py](../codehash.py)) and `start.sh` compares it with the files.
 - **It starts only one server.** A second launch opens the page of the first.
-- **It chooses Python** in this order: `AZPLOT_PYTHON`, a conda environment named `AZURE2` in `~/miniconda3`, then `python3`.
+- **It chooses Python** in this order: `AZPLOT_PYTHON`, `.venv` in the folder of the app, a conda environment named `AZURE2` in `~/miniconda3`, then `python3`.
 
 | Command | What it does |
 |---|---|
@@ -106,6 +106,7 @@ finds a server that the other started. `start.sh` does more than start the serve
 | `azplot/latex.py` | The tables and the pdflatex run |
 | `mcmc_api.py` | The routes of the **MCMC** tab, `/api/mcmc/...` |
 | `azplot/chain.py` | Reads `samples.mcmc`, plain tables and emcee files, and keeps the compact copy |
+| `azplot/names.py` | Channel names in LaTeX style for the page (HTML, drawn by `web/src/Tex.jsx`) and for the report (raised and lowered characters) |
 | `azplot/chain_names.py` | What each column of a chain is, from `param.mcmc` and the deck |
 | `azplot/chain_stats.py` | Convergence, intervals, derived widths, priors, correlations, comparisons. R-hat, effective sizes and Monte Carlo errors are ArviZ's |
 | `azplot/chain_look.py` | What can be changed about the figures of the **MCMC** tab: one list, for the figures and for the panel of the page, and the ready styles |

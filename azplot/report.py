@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import functools
 import io
+import itertools
 import math
 import os
 import re
@@ -19,8 +20,8 @@ from matplotlib.ft2font import LoadFlags
 from matplotlib.patches import Rectangle
 from matplotlib.ticker import FixedLocator, FuncFormatter, LogLocator, MaxNLocator, NullFormatter, NullLocator
 
-from . import physics, render
-from .run import is_distribution
+from . import names, physics, render
+from .run import NEAR, is_distribution
 
 W, H = 8.27, 11.69                  # inch
 LEFT, RIGHT, TOP, BOTTOM = 0.75, W - 0.75, H - 0.75, 0.8
@@ -28,7 +29,6 @@ DATA, OVER, INK, DIM, LINE, BAND = "#0072B2", "#D55E00", "#111111", "#555555", "
 WORST, SHOWN, NOTES = 10, 6, 12     # data sets in the table and in the pictures; lines of "To check"
 SCALED = ("xs_diff", "xs_int", "ay_xs")          # observables that a norm can be wrong of
 HALF = 0.5                          # a norm that takes more than this part of χ² away, or a point that has more than it, is said
-NEAR = 0.5                          # MeV: a level this far outside the data is no background level
 
 
 # ------------------------------------------------------------ numbers
@@ -52,13 +52,13 @@ def _set_names(segs, blocks):
 
     who = lambda s: s["who"] or s["stem"].removeprefix(s["channel"]).strip() or s["file"]
     energies = lambda s: "{:.2f} to {:.2f} MeV".format(*s["elab_range"]) if s.get("elab_range") else ""
-    parts = (lambda s: s["channel"], who, where, energies, lambda s: s["file"], lambda s: f"segment {s['index']}")
+    parts = (lambda s: names.plain(s["short_tex"]), who, where, energies, lambda s: s["file"], lambda s: f"segment {s['index']}")
     out, left = {}, list(segs)
     for k in range(3, len(parts) + 1):
-        names = {s["index"]: " ".join(t for t in (f(s) for f in parts[:k]) if t) for s in left}
-        said = list(names.values())
-        out.update(names)
-        left = [s for s in left if said.count(names[s["index"]]) > 1]
+        now = {s["index"]: " ".join(t for t in (f(s) for f in parts[:k]) if t) for s in left}
+        said = list(now.values())
+        out.update(now)
+        left = [s for s in left if said.count(now[s["index"]]) > 1]
     return out
 
 
@@ -77,27 +77,28 @@ def _levels(run, lo, hi):
     """The levels in order of energy: total width, what they decay to, and the channel that is nearest to or furthest above its Wigner limit"""
     out, held = [], run.fixed_levels()
     for l in run.wigner_rows():
-        name = lambda c: f"{run.pair_info(c['R'])['short']}, ℓ\u00a0=\u00a0{c['l']}" if c["l"] is not None else run.pair_info(c["R"])["short"]
+        short = lambda c: names.plain(run.pair_info(c["R"])["short_tex"])
+        name = lambda c: f"{short(c)}, ℓ\u00a0=\u00a0{c['l']}" if c["l"] is not None else short(c)
         parts = {}
         for c in l["channels"]:
             if c["kind"] != "bound" and c["width"] and math.isfinite(c["width"]):
-                key = run.pair_info(c["R"])["short"]
+                key = short(c)
                 parts[key] = parts.get(key, 0) + abs(c["width"])
         ratios = [(c["theta2_obs"], name(c)) for c in l["channels"] if c.get("theta2_obs") is not None and math.isfinite(c["theta2_obs"])]
-        ancs = [(abs(c["anc"]), run.pair_info(c["R"])["short"]) for c in l["channels"] if c["kind"] == "bound" and c.get("anc")]
+        ancs = [(abs(c["anc"]), short(c)) for c in l["channels"] if c["kind"] == "bound" and c.get("anc")]
         most = max(ratios, default=(None, ""))
         out.append(dict(J=l["J"], pi=l["pi"], E=l["E"], width=l["total_width"], parts=sorted(parts.items(), key=lambda t: -t[1]), anc=max(ancs, default=None), ratio=most[0], channel=most[1],
                         fixed=l["index"] in held, near=lo is None or lo - NEAR <= l["E"] <= hi + NEAR))
     return sorted(out, key=lambda l: l["E"])
 
 
-def _norms(drawn, names):
+def _norms(drawn, called):
     """Free norms one by one, the furthest moved first; fixed ones that are not 1 together, the furthest from 1 first"""
-    free = [dict(name=names[s["index"]], sets=1, low=s["norm"], high=s["norm"], now=s["norm_now"], free=True, error=s["norm_error"], pull=s["norm_pull"]) for s in drawn if s["norm_free"]]
+    free = [dict(name=called[s["index"]], sets=1, low=s["norm"], high=s["norm"], now=s["norm_now"], free=True, error=s["norm_error"], pull=s["norm_pull"]) for s in drawn if s["norm_free"]]
     held, many = {}, [s["file"] for s in drawn]
     for s in drawn:                                # a file with several data sets by its name, single ones by who measured them
         if not s["norm_free"] and abs(s["norm"] - 1) > 1e-9:
-            held.setdefault((s["channel"], s["file"] if many.count(s["file"]) > 1 or not s["who"] else s["who"]), []).append(s["norm"])
+            held.setdefault((names.plain(s["short_tex"]), s["file"] if many.count(s["file"]) > 1 or not s["who"] else s["who"]), []).append(s["norm"])
     fixed = [dict(name=f"{c} {f}", sets=len(v), low=min(v), high=max(v), now=None, free=False, error=0, pull=None) for (c, f), v in held.items()]
     return sorted(free, key=lambda q: -abs(q["pull"] or 0)) + sorted(fixed, key=lambda q: -abs(math.log(abs(q["low"]) or 1e-9)))
 
@@ -126,7 +127,7 @@ def _notes(run, r, sm, free):
                      if near else f"{many(len(over), 'level')} far from the data {'are' if len(over) > 1 else 'is'} wider than the Wigner limit, which is common for background levels.")
     big = [c for c in r["channels"] if c["share"] > 0.4 and c["n"] < 0.6 * c["share"] * r["n"]]
     for c in big:
-        notes.append(f"{c['name']} has {100 * c['share']:.0f}% of χ² with {100 * c['n'] / r['n']:.0f}% of the points.")
+        notes.append(f"{c['short']} has {100 * c['share']:.0f}% of χ² with {100 * c['n'] / r['n']:.0f}% of the points.")
     one = [s for s in r["worst"] if s["n"] >= 5 and s["chi2"] > 5 * s["n"] and s["point"] and s["point"][0] > HALF * s["chi2"]]
     if one:
         notes.append(f"In {many(len(one), 'data set')} one point has more than half of χ²: " + _few([f"{s['name']} at {s['point'][1]}" for s in one], 3).rstrip(".") + ". Look at its error.")
@@ -147,7 +148,7 @@ def collect(run):
     sm, segs, st = run.summary(), run.with_chi_file(run.segments()[0]), run.status()
     drawn = [s for s in segs if s.get("chi2") is not None]
     blocks = {s["index"]: run.block(s["order"])[0] for s in drawn}
-    total, names = sm["total_chi2"], _set_names(drawn, blocks)
+    total, called = sm["total_chi2"], _set_names(drawn, blocks)
     share = lambda v: v / total if total and math.isfinite(total) else 0.0
     sets = []
     for s in drawn:
@@ -156,7 +157,7 @@ def collect(run):
         q = render.pulls(b) ** 2
         k = int(np.nanargmax(q)) if np.isfinite(q).any() else None
         point = None if k is None else (float(q[k]), f"{b[k, 2]:.1f}° c.m." if s["dist"] else f"Eₓ = {b[k, 1]:.3f} MeV")
-        sets.append(dict(index=s["index"], order=s["order"], name=names[s["index"]], channel=s["channel"], obs=render.segment_observable(s), n=s["n"], chi2=s["chi2"], share=share(s["chi2"]),
+        sets.append(dict(index=s["index"], order=s["order"], name=called[s["index"]], channel=s["channel"], obs=render.segment_observable(s), n=s["n"], chi2=s["chi2"], share=share(s["chi2"]),
                          scale=scale and scale[0], scaled=scale and scale[1], point=point))
     worst = sorted((s for s in sets if math.isfinite(s["chi2"])), key=lambda s: -s["chi2"])
     every = np.concatenate([np.column_stack([b[:, 1], render.pulls(b)]) for b in blocks.values()]) if blocks else np.zeros((0, 2))
@@ -165,8 +166,8 @@ def collect(run):
     calls = run.progress().get("calls") if st.get("mode") == "fit" else None
     r = dict(folder=os.path.basename(run.output_dir), deck=os.path.basename(run.deck.path), written=st.get("updated"), mode=st.get("mode"), calls=calls[-1] if calls else None,
              chi2=total, n=sm["n"], sets=len(drawn), level_list=_levels(run, lo, hi) if run.levels() else [], energies=(lo, hi), points=every,
-             channels=[dict(name=c["channel"], n=c["n"], chi2=c["chi2"], share=share(c["chi2"]), sets=[s["chi2"] / s["n"] for s in sets if s["channel"] == c["channel"] and s["n"]]) for c in sm["channels"]],
-             worst=worst, norms=_norms(drawn, names))
+             channels=[dict(name=names.plain(c["tex"]), short=names.plain(c["short_tex"]), n=c["n"], chi2=c["chi2"], share=share(c["chi2"]), sets=[s["chi2"] / s["n"] for s in sets if s["channel"] == c["channel"] and s["n"]]) for c in sm["channels"]],
+             worst=worst, norms=_norms(drawn, called))
     r["levels"] = len(r["level_list"])
     r["notes"] = _notes(run, r, sm, any(s["norm_free"] for s in drawn))
     return r
@@ -183,7 +184,7 @@ def _num(v, sig=4):
 
 
 # ------------------------------------------------------------ paper
-RAISED, LOWERED = dict(zip("⁺⁻ᐟ⁰¹²³⁴⁵⁶⁷⁸⁹", "+−/0123456789")), {"ₓ": "x", "ᴡ": "W"}          # the serif font lacks most of them: written small, higher or lower
+RAISED, LOWERED = dict(zip("⁺⁻ᐟ⁰¹²³⁴⁵⁶⁷⁸⁹", "+−/0123456789")), {"ₓ": "x", "ᴡ": "W"} | {v: k for k, v in names.DOWN.items()}          # the serif font lacks most of them: written small, higher or lower
 
 
 @functools.lru_cache(20000)
@@ -198,10 +199,18 @@ def _advance(s, size, weight, family):
 def _runs(s):
     """[(text, how much of the size it stands higher)]: "4⁺" is 4 and a small, raised +"""
     out = []
-    for q in re.findall("[" + "".join(RAISED) + "]+|[" + "".join(LOWERED) + "]+|[^" + "".join((*RAISED, *LOWERED)) + "]+", s):
-        of, up = (RAISED, 0.36) if q[0] in RAISED else (LOWERED, -0.16) if q[0] in LOWERED else ({}, 0)
-        out.append(("".join(of.get(c, c) for c in q), up))
+    for up, q in itertools.groupby(map(_stands, s), key=lambda t: t[1]):
+        out.append(("".join(c for c, _ in q), up))
     return out
+
+
+def _stands(c):
+    """(character, how much of the size it stands higher)"""
+    if c in RAISED or names.RAISED_AT <= ord(c) < names.LOWERED_AT:
+        return RAISED.get(c) or chr(ord(c) - names.RAISED_AT), 0.36
+    if c in LOWERED or names.LOWERED_AT <= ord(c) < names.LOWERED_AT + 0x800:
+        return LOWERED.get(c) or chr(ord(c) - names.LOWERED_AT), -0.16
+    return c, 0
 
 
 class _Doc:
@@ -362,7 +371,7 @@ def _by_channel(p, r):
     top = p.y - 0.04
     for k, c in enumerate(cs):
         y = top - (k + 0.5) * step - 0.045
-        p.text(LEFT, c["name"], 10, y=y, room=1.2)
+        p.text(LEFT, c["name"] if p.width(c["name"], 10) <= 1.2 else c["short"], 10, y=y, room=1.2)
         for x, t in ((2.6, str(len(c["sets"]))), (3.15, str(c["n"])), (3.75, _num(c["chi2"] / c["n"] if c["n"] else None)), (4.55, f"{100 * c['share']:.1f}%")):
             p.text(x, t, 10, right=True, y=y)
     _strip(p, 4.85, top, RIGHT - 4.95, step * len(cs), [(c["sets"], c["chi2"] / c["n"] if c["n"] else None) for c in cs], one=False)

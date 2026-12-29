@@ -64,14 +64,14 @@ function Picture({ scheme, stamp, onInfo, bar }) {
 }
 
 // One tickable line of the level or channel list, with its colour and label behind "Style".
-function Pick({ on, onChange, children, outside, opts, onOpt, palette, labelHint, name }) {
+function Pick({ on, onChange, children, tag, opts, onOpt, palette, labelHint, name }) {
   const [open, setOpen] = useState(false);
   const styled = opts?.color || opts?.label;
   return (
     <li>
       <div className="pick">
         <label className="check"><input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />{children}</label>
-        {outside && <span className="tag" title="Outside the energy range drawn. Widen the range to see it.">out of range</span>}
+        {tag && <span className="tag" title={tag[1]}>{tag[0]}</span>}
         <button className="link" aria-expanded={open} aria-label={`Style of ${name}`} onClick={() => setOpen(!open)}>{styled ? "Style*" : "Style"}</button>
       </div>
       {open && (
@@ -83,6 +83,10 @@ function Pick({ on, onChange, children, outside, opts, onOpt, palette, labelHint
     </li>
   );
 }
+
+const OUT = ["out of range", "Outside the energy range drawn. Widen the range to see it."];
+const EDGE = ["out of range", "Outside the energy range drawn, so its name and energy stand at the corner of the frame."];
+const BACKGROUND = "Far above the data, or at the same energy as two or more others: it stands for what lies outside the data.";
 
 const AllNone = ({ all, none }) => (
   <span className="mini"><button className="link" onClick={all}>All</button><button className="link" onClick={none}>None</button></span>
@@ -128,6 +132,8 @@ export default function SpectrumTab({ runs, meta, openRun }) {
   const all = levels.map((l) => l.index);
   const particles = pairs.filter((p) => !p.gamma).map((p) => p.key);
   const onLevels = S.levels || all;
+  const behind = info?.background || [], isOn = (l) => onLevels.includes(l.index) && !(S.no_background && behind.includes(l.index));
+  const levelTag = (l) => (behind.includes(l.index) ? [S.no_background ? "left out" : "background", BACKGROUND] : info?.hidden_levels.includes(l.index) ? OUT : null);
   const onChannels = S.channels || particles;
   // every level ticked is stored as null, so levels added by a later fit are drawn too
   const setLevels = (list) => put("levels", all.every((i) => list.includes(i)) ? null : all.filter((i) => list.includes(i)));
@@ -150,9 +156,10 @@ export default function SpectrumTab({ runs, meta, openRun }) {
       downloadBlob(blob, filename);
     }
   });
-  const saveFile = () => downloadText(JSON.stringify({ ...S, runs: { [run.id]: {
-    output_dir: run.output_dir, deck: run.deck, label: run.label, pair_labels: run.pair_labels || {} } } }, null, 1),
-  `${st.name}.spectrum.json`, "application/json");
+  const saveFile = () => act("save", async () => {            // share: with ~ for the home folder
+    const runs1 = { [run.id]: { output_dir: run.output_dir, deck: run.deck, label: run.label, pair_labels: run.pair_labels || {} } };
+    downloadText(JSON.stringify(await postJSON("/api/scheme/normalize?share=1", { ...S, runs: runs1 }), null, 1), `${st.name}.spectrum.json`, "application/json");
+  });
   const openFile = (file) => act("open", async () => {
     const f = await postJSON("/api/scheme/normalize", JSON.parse(await file.text()));
     const from = f.runs[f.run];
@@ -186,8 +193,9 @@ export default function SpectrumTab({ runs, meta, openRun }) {
         {gone[run.id] && <p className="warn">No longer in this run, so left out: {gone[run.id].map((k) => `${jpiText(k)} at ${k.E.toFixed(3)} MeV`).join(", ")}</p>}
         {data.levels && (
           <>
-            <Section title={`Levels (${levels.filter((l) => onLevels.includes(l.index)).length} of ${levels.length})`}
+            <Section title={`Levels (${levels.filter(isOn).length} of ${levels.length})`}
               right={<AllNone all={() => put("levels", null)} none={() => put("levels", [])} />}>
+              {(behind.length > 0 || S.no_background) && check("no_background", `Leave out the background levels (${behind.length})`, BACKGROUND)}
               {groups.map(({ g, own }) => {
                 const ids = own.map((l) => l.index), n = ids.filter((i) => onLevels.includes(i)).length;
                 return (
@@ -198,7 +206,7 @@ export default function SpectrumTab({ runs, meta, openRun }) {
                     <ul className="picks">
                       {own.map((l) => (
                         <Pick key={l.index} name={`the level at ${l.E} MeV`} on={onLevels.includes(l.index)} onChange={(v) => setLevels(toggle(onLevels, [l.index], v))}
-                          outside={info?.hidden_levels.includes(l.index)} opts={S.level_opts[l.index]} palette={meta.palette} labelHint="text beside the energy"
+                          tag={levelTag(l)} opts={S.level_opts[l.index]} palette={meta.palette} labelHint="text beside the energy"
                           onOpt={(k, v) => put("level_opts", withOpt(S.level_opts, l.index, k, v))}>
                           <span className="phys">{l.E.toFixed(3)} MeV</span><span className="dim phys"><i>Γ</i> {widthText(l.total_width)}</span>
                         </Pick>
@@ -213,7 +221,7 @@ export default function SpectrumTab({ runs, meta, openRun }) {
               <ul className="picks">
                 {pairs.map((p) => (
                   <Pick key={p.key} name={p.short} on={onChannels.includes(p.key)} onChange={(v) => setChannels(toggle(onChannels, [p.key], v))}
-                    outside={info?.hidden_channels.includes(p.key)} opts={S.channel_opts[p.key]} palette={meta.palette} labelHint={p.tex}
+                    tag={info?.hidden_channels.includes(p.key) ? (S.thresholds && S.off_range ? EDGE : OUT) : null} opts={S.channel_opts[p.key]} palette={meta.palette} labelHint={p.tex}
                     onOpt={(k, v) => put("channel_opts", withOpt(S.channel_opts, p.key, k, v))}>
                     <span className="dot" style={{ background: info?.colors[p.key] }} />
                     <span className="phys">{p.short}</span><span className="dim phys">{p.gamma ? "final state" : "threshold"} {p.threshold.toFixed(3)} MeV</span>
@@ -223,6 +231,7 @@ export default function SpectrumTab({ runs, meta, openRun }) {
               <div className="stack">
                 {check("only_decaying", "Only levels that decay to these channels", "leaves out levels whose width is zero in every ticked channel")}
                 {check("thresholds", "Lines at the channel energies")}
+                {S.thresholds && check("off_range", "Channels outside the range at the edge", "their names and energies at the corner of the frame, with a small arrow")}
                 {check("threshold_energy", "Energy with each channel name")}
                 {check("channel_tint", "Labels in the colour of the line")}
                 {check("arrows", "Decay arrows", "an arrow from each level to every ticked channel it decays to")}
@@ -248,6 +257,7 @@ export default function SpectrumTab({ runs, meta, openRun }) {
           <Row label="Bar size"><Cap label="thickness (pt)">{num("bar_lw", { min: 0, step: 0.5 })}</Cap><Cap label="length (0 to 1)">{num("bar_width", { min: 0.05, max: 1, step: 0.05 })}</Cap></Row>
           <Row label="Shading"><Sel value={S.shade} options={[["total", "total width"], ["channels", "width in the ticked channels"], ["none", "none"]]} onChange={(v) => put("shade", v)} /></Row>
           {S.shade !== "none" && <>
+            <Row label="Very wide levels" title="wider than half of the energy range drawn"><Sel value={S.shade_wide} options={[["fade", "shading fades out"], ["full", "shade all of the width"]]} onChange={(v) => put("shade_wide", v)} /></Row>
             <Row label="Shading colour"><Color value={S.shade_color} palette={meta.palette} allowAuto={false} onChange={(v) => put("shade_color", v)} /></Row>
             <Row label="Opacity (0 to 1)">{num("shade_alpha", { min: 0, max: 1, step: 0.05 })}</Row>
           </>}

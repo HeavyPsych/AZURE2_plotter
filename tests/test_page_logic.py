@@ -434,6 +434,47 @@ def test_the_citation_of_the_about_tab_is_that_of_the_readme():
     assert bib.count("{") == bib.count("}") and bib.isascii()
 
 
+CFF = """cff-version: 1.2.0
+message: "If you use this app, please cite it: it helps."
+title: "AZURE2 Plotter"
+version: 1.2.3
+date-released: 2027-01-31      # the day of the release
+license: GPL-3.0-only
+repository-code: "https://github.com/x/some_app"
+authors:
+  - name: "Zoë Müller-Façon"
+  - family-names: Ångström
+    given-names: "José María"      # as in the paper
+    orcid: "https://orcid.org/0000-0000-0000-0000"
+"""
+
+
+def test_the_app_is_cited_as_its_citation_file_says():
+    got, doi, one = js("about.js", f"return [m.citation({json.dumps(CFF)}), m.citation({json.dumps(CFF + 'doi: 10.5281/zenodo.123' + chr(10))}), m.citation({json.dumps(CFF.split('  - family')[0])})]")
+    assert (got["title"], got["version"], got["year"], got["url"], got["authors"]) == ("AZURE2 Plotter", "1.2.3", "2027", "https://github.com/x/some_app", "Zoë Müller-Façon and José María Ångström")
+    assert got["bibtex"] == r"""@misc{AZURE2Plotter,
+  author = {Zo{\"e} M{\"u}ller-Fa{\c c}on and {\AA}ngstr{\"o}m, Jos{\'e} Mar{\'\i}a},
+  title = {{AZURE2 Plotter}},
+  year = {2027},
+  note = {Version 1.2.3},
+  howpublished = {\url{https://github.com/x/some_app}}
+}
+"""
+    assert doi["url"] == "https://doi.org/10.5281/zenodo.123" and "  doi = {10.5281/zenodo.123}\n" in doi["bibtex"] and "some_app" not in doi["bibtex"]
+    assert one["authors"] == "Zoë Müller-Façon"
+
+
+def test_the_citation_file_is_that_of_this_version():
+    """The About tab takes the author from it, so that a name stands in one place only"""
+    text = (ROOT / "CITATION.cff").read_text(encoding="utf-8")
+    got, links = js("about.js", f"return [m.citation({json.dumps(text)}), m.LINKS]")
+    assert got["title"] == "AZURE2 Plotter" and got["authors"] and got["bibtex"].isascii() and got["bibtex"].count("{") == got["bibtex"].count("}")
+    assert got["version"] == json.loads((SRC.parent / "package.json").read_text(encoding="utf-8"))["version"] and re.fullmatch(r"20\d\d", got["year"])
+    assert got["url"].startswith("https://doi.org/") or got["url"] == links["code"]
+    page = (SRC / "AboutTab.jsx").read_text(encoding="utf-8")
+    assert "CITATION.cff?raw" in page and "Cite the app" in page and "Cite AZURE2" in page
+
+
 def test_the_about_tab_says_what_is_true_of_this_copy():
     page = (SRC / "AboutTab.jsx").read_text(encoding="utf-8") + (SRC / "about.js").read_text(encoding="utf-8")
     licence = (ROOT / "LICENSE").read_text(encoding="utf-8")

@@ -72,13 +72,11 @@ function AddRun({ refresh, first, onAdded }) {
   );
 }
 
-function PairLabels({ run, refresh }) {
+// attempt(f): does f and reads the list again; an error goes to the run, which shows it
+function PairLabels({ run, attempt }) {
   const [pairs, setPairs] = useState(null);
   const [vals, setVals] = useState(run.pair_labels || {});
-  const load = async () => {
-    const r = await getJSON(`/api/runs/${run.id}/segments`);
-    setPairs(r.pairs);
-  };
+  const load = () => attempt(async () => setPairs((await getJSON(`/api/runs/${run.id}/segments`)).pairs));
   if (!pairs) return <Btn onClick={load}>Edit pair labels</Btn>;
   return (
     <div className="pairs">
@@ -95,10 +93,10 @@ function PairLabels({ run, refresh }) {
       </table>
       <p className="hint">Leave a box empty to use the label shown in grey.</p>
       <div className="btns">
-      <Btn kind="primary" onClick={async () => {
+      <Btn kind="primary" onClick={() => attempt(async () => {
         await sendJSON(`/api/runs/${run.id}`, { pair_labels: vals }, "PATCH");
-        setPairs(null); refresh();
-      }}>Save labels</Btn>
+        setPairs(null);
+      })}>Save labels</Btn>
       <Btn onClick={() => setPairs(null)}>Close</Btn>
       </div>
     </div>
@@ -115,6 +113,8 @@ function RunState({ s }) {
 
 // One run of the list. Only the selected one shows its paths, warnings and actions.
 function RunItem({ r, on, select, refresh }) {
+  const [err, setErr] = useState(null);
+  const attempt = async (f) => { try { await f(); setErr(null); } catch (e) { setErr(e); } refresh(); };
   return (
     <article className={"run" + (on ? " on" : "")}>
       <button className="run-head" onClick={select} aria-pressed={on}>
@@ -128,9 +128,7 @@ function RunItem({ r, on, select, refresh }) {
       {on && (
         <div className="run-body">
           {!r.ok && <div className="error"><pre>{r.error}</pre></div>}
-          <Row label="Name"><Text value={r.label} width="100%" onChange={async (v) => {
-            await sendJSON(`/api/runs/${r.id}`, { label: v }, "PATCH"); refresh();
-          }} /></Row>
+          <Row label="Name"><Text value={r.label} width="100%" onChange={(v) => attempt(() => sendJSON(`/api/runs/${r.id}`, { label: v }, "PATCH"))} /></Row>
           <dl>
             <dt>Output</dt><dd><code>{r.output_dir}</code></dd>
             <dt>Deck</dt><dd><code>{r.deck}</code></dd>
@@ -144,13 +142,12 @@ function RunItem({ r, on, select, refresh }) {
               <ul className="warnlist">{r.status.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul></details>
           )}
           <div className="btns">
-            {r.ok && <PairLabels run={r} refresh={refresh} />}
-            <Btn kind="danger" onClick={async () => {
-              if (confirm(`Remove "${r.label}" from the list? Files on disk are not touched.`)) {
-                await fetch(`/api/runs/${r.id}`, { method: "DELETE" }); refresh();
-              }
+            {r.ok && <PairLabels run={r} attempt={attempt} />}
+            <Btn kind="danger" onClick={() => {
+              if (confirm(`Remove "${r.label}" from the list? Files on disk are not touched.`)) attempt(() => sendJSON(`/api/runs/${r.id}`, undefined, "DELETE"));
             }}>Remove from list</Btn>
           </div>
+          <ErrorBox error={err} onClose={() => setErr(null)} />
         </div>
       )}
     </article>

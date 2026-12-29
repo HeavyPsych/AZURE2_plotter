@@ -8,6 +8,7 @@ import math
 import os
 import re
 import time
+from collections import Counter
 
 import numpy as np
 
@@ -70,23 +71,23 @@ class Run:
     # ------------------------------------------------------------ labels
     def pair_info(self, key):
         """short: a0 for the ground state and a(3.03) for the state at 3.03 MeV. The place of a state among those of the deck says
-        nothing: a deck that leaves one out would give the next one its name."""
+        nothing: a deck that leaves one out would give the next one its name. tex: both nuclei, or what the user typed; short_tex: short in LaTeX."""
         p = self.deck.pairs.get(key)
         if key == -1:
-            return dict(key=key, short="g(all)", old_short="R-1", light="g", tex=r"$\gamma$ (total capture)", e2=0.0)
+            return dict(key=key, short="g(all)", old_short="R-1", light="g", tex=r"$\gamma$ (total capture)", short_tex=r"$\gamma$(all)", e2=0.0)
         if p is None:
-            return dict(key=key, short=f"R{key}", old_short=f"R{key}", light=f"R{key}", tex=f"$R_{{{key}}}$", e2=0.0)
+            return dict(key=key, short=f"R{key}", old_short=f"R{key}", light=f"R{key}", tex=f"$R_{{{key}}}$", short_tex=f"$R_{{{key}}}$", e2=0.0)
         same = [q.e2 for q in self.deck.pairs.values() if (q.m1, q.m2, q.z1, q.z2, q.ptype) == (p.m1, p.m2, p.z1, p.z2, p.ptype)]
         heavy, a = physics.nuclide_tex(p.z2, int(round(p.m2))), int(round(p.m1))
         light, light_tex = ("g", r"\gamma") if p.is_gamma else physics.LIGHT.get((p.z1, a)) or (f"Z{p.z1}A{a}", physics.nuclide_tex(p.z1, a))
         if p.e2 < GROUND:
-            short, tex = f"{light}0", f"${heavy}+{light_tex}{'' if len(same) == 1 and key == 1 else '_{0}'}$"
+            short, mine, tex = f"{light}0", f"${{{light_tex}}}_{{0}}$", f"${heavy}+{light_tex}{'' if len(same) == 1 and key == 1 else '_{0}'}$"
         else:
             others = [e for e in set(same) if e != p.e2]
             E = next((t for t in (f"{p.e2:.{k}f}" for k in range(2, 6)) if float(t) and all(f"{e:.{len(t.split('.')[1])}f}" != t for e in others)), f"{p.e2:g}")
-            short, tex = f"{light}({E})", f"${heavy}^{{*}}({E})+{light_tex}$"
+            short, mine, tex = f"{light}({E})", f"${light_tex}$({E})", f"${heavy}^{{*}}({E})+{light_tex}$"
         return dict(key=key, short=short, old_short=f"{light}{sorted(set(same)).index(p.e2)}", light=light,
-                    tex=self.pair_label_overrides.get(key) or tex, m1=p.m1, m2=p.m2, z1=p.z1, z2=p.z2, e2=p.e2,
+                    tex=self.pair_label_overrides.get(key) or tex, short_tex=mine, m1=p.m1, m2=p.m2, z1=p.z1, z2=p.z2, e2=p.e2,
                     sep_e=p.sep_e, threshold=p.threshold, radius=p.radius, gamma=p.is_gamma)
 
     def _entrances(self):
@@ -103,6 +104,12 @@ class Run:
     def channel_tex(self, entrance, exit_):
         tex = self.pair_info(exit_)["tex"]
         return f"{tex} (from {self.pair_info(entrance)['tex']})" if len(self._entrances()) > 1 else tex
+
+    def channel_short_tex(self, entrance, exit_):
+        """channel_name() in LaTeX"""
+        name = self.pair_info(exit_)["short_tex"]
+        start = re.sub(r"_\{0\}\$$", "$", self.pair_info(entrance)["short_tex"])
+        return f"{start} → {name}" if len(self._entrances()) > 1 else name
 
     def _channel_place(self, entrance, exit_):
         """For lists: by entrance, light particle and energy of the state, so p0, p(4.44), p(10.30)"""
@@ -233,7 +240,8 @@ class Run:
             base = os.path.basename(s.raw_path)
             meta = src.get(base, {})
             name, source, dist = self.channel_name(s.entrance, s.exit), meta.get("source", "").strip().rstrip(","), is_distribution(block)
-            name += {5: " E1", 6: " E2"}.get(s.isdiff, "")          # only this part of a capture cross section
+            part = {5: " E1", 6: " E2"}.get(s.isdiff, "")           # only this part of a capture cross section
+            name += part
             at = _angle_text(s, block)
             rest = f" {source.split(',')[0] if source else base}"
             old = f"{self.pair_info(s.exit)['old_short']}{rest}" + (f" {s.angle:g}°" if s.isdiff == 1 else "")
@@ -241,7 +249,7 @@ class Run:
                 old = name + rest + f" {s.angle:g}°"
             # old_label: the text that the app gave until 2026-12-27; saved figures have it
             seg = dict(index=s.index, order=gidx, entrance=s.entrance, exit=s.exit, channel=name, place=places.index((self.channel_name(s.entrance, s.exit), s.entrance, s.exit)),
-                       channel_tex=self.channel_tex(s.entrance, s.exit), isdiff=s.isdiff, ratio=s.ratio, angle=s.angle, angle_text=at, file=base, path=s.path,
+                       channel_tex=self.channel_tex(s.entrance, s.exit) + part, short_tex=self.channel_short_tex(s.entrance, s.exit) + part, isdiff=s.isdiff, ratio=s.ratio, angle=s.angle, angle_text=at, file=base, path=s.path,
                        norm=s.norm, norm_free=bool(s.vary_norm), norm_error=s.norm_error,
                        source=source, who=source_name(source, base), label=name + rest + (f" {at}" if s.isdiff == 1 else ""), old_label=old, stem=name + rest,
                        dist=dist, theta_range=[float(block[:, 2].min()), float(block[:, 2].max())] if dist else None, elab=None,
@@ -298,6 +306,14 @@ class Run:
         """Indices of the levels whose energy the deck holds fixed: a fit leaves it where it was typed"""
         held = {(c.J, c.pi, c.E) for c in self.deck.channels if c.active and c.level_fix}
         return {v["index"] for v in self.levels() or [] if any((J, pi) == (v["J"], v["pi"]) and abs(E - v["E"]) < 0.002 for J, pi, E in held)}
+
+    def background_levels(self):
+        """Indices of the levels that stand for all that lies outside the data: far above the last point, or three and more at one energy, wherever
+        that is (two can be one level tried with two spins). A bound level lies far from the data too, but it is a real one."""
+        levels, found = self.levels() or [], (self.block(k + 1)[0] for k in range(len(self.deck.active_data_segments())))
+        last = max((float(b[:, 1].max()) for b in found if b is not None and len(b)), default=math.inf)
+        many = Counter(round(v["E"], 3) for v in levels)
+        return {v["index"] for v in levels if v["E"] > last + NEAR or many[round(v["E"], 3)] >= 3}
 
     def left_out(self):
         """Points that miss the limits of their segment by a rounding (blocks.left_out)"""
@@ -450,7 +466,7 @@ class Run:
         for s in segs:
             if s.get("chi2") is None:
                 continue
-            c = chans.setdefault(s["channel"], dict(channel=s["channel"], tex=s["channel_tex"], place=s["place"], pair=(s["entrance"], s["exit"]), chi2=0.0, n=0))
+            c = chans.setdefault(s["channel"], dict(channel=s["channel"], tex=s["channel_tex"], short_tex=s["short_tex"], place=s["place"], pair=(s["entrance"], s["exit"]), chi2=0.0, n=0))
             c["chi2"] += s["chi2"]; c["n"] += s["n"]
         total = sum(c["chi2"] for c in chans.values()); n = sum(c["n"] for c in chans.values())
         odd = [s["label"] for s in segs if s.get("chi2") is not None and not math.isfinite(s["chi2"])]
@@ -461,6 +477,7 @@ class Run:
 
 
 OTHER_RUN_S = 3600           # s: output files further apart than this are not from one run of AZURE2
+NEAR = 0.5                   # MeV: a level further than this from the data is far from them
 GROUND = 0.001               # MeV: a state below this is the ground state
 SAME_LEVEL = 0.5             # MeV: two levels of the same J^pi further apart than this are different levels
 

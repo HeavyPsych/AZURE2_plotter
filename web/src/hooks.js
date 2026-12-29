@@ -29,6 +29,14 @@ export function useHistory(initial, coalesceMs = 700) {
   return { value: state.present, set, reset, undo, redo, canUndo: state.past.length > 0, canRedo: state.future.length > 0 };
 }
 
+// [whether `text` was copied: true, false when the browser does not allow it, null before; copy()]
+export function useCopy(text) {
+  const [copied, setCopied] = useState(null);
+  useEffect(() => setCopied(null), [text]);
+  const copy = async () => { try { await navigator.clipboard.writeText(text); setCopied(true); } catch { setCopied(false); } };
+  return [copied, copy];
+}
+
 // Whether this media query is true now.
 export function useMedia(query) {
   const [on, setOn] = useState(() => matchMedia(query).matches);

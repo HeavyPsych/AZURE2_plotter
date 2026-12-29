@@ -41,7 +41,7 @@ export default function PublishedView({ runId, updated }) {
   }, [runId, updated, t.text, unit]);
 
   const drop = () => !changed || window.confirm("Leave the changes of this table unsaved?");
-  const open = (name) => { if (drop()) { const x = tables.find((q) => q.name === name); setT(x ? { ...x, old: x.name } : NEW); } };
+  const open = (name) => { if (drop()) { const x = tables?.find((q) => q.name === name); setT(x ? { ...x, old: x.name } : NEW); } };
   const save = async () => {
     setBusy(true);
     try {

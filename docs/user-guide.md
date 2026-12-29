@@ -23,7 +23,7 @@ The first tab, and the one that opens in a browser that has not used the app bef
   your runs.
 - **Your first figure** has the four steps from a run to a file. They are the same as in the README. Without a run of your own, start with the
   [example](#runs).
-- Below are why the app was made, how it works with AZURE2, what it never does, what AZURE2 is for, how to help, and the paper to cite. The table
+- Below are why the app was made, how it works with AZURE2, what it never does, what AZURE2 is for, how to help, and what to cite. The table
   **AZURE2 writes** shows lines as AZURE2 writes them, with what the app adds on the same row. Its numbers are made up.
 
 Behind the page, in the place of the atom, two nuclei meet and form a compound nucleus, and it breaks up, each time in another of five ways: one disc
@@ -33,7 +33,8 @@ asks for less motion.
 
 - **User guide**, **Report a problem**, **Propose a change** and **See the code** open GitHub in a new browser tab. These links and the ones to AZURE2 are the
   only things in the app that need internet.
-- **Copy BibTeX** copies the entry of the AZURE2 paper.
+- **Cite the app** and **Cite AZURE2** are at the bottom, each with its own **Copy BibTeX**. The entry of the app is made from `CITATION.cff`, for the version that
+  you have.
 - **Your version** gives the version and the build of the page. Name them when you report a problem.
 
 ## Runs
@@ -248,9 +249,9 @@ sets the panel's legend starts hidden.
     together. Γ, θ² and θ̃² go by the value in the last row of the level; pair, kind, ℓ, s and γ_int (by size, whatever the sign) go by its first
     channel. The channels inside each level are sorted the same way. Missing values go last. The levels in **Compare** sort the same way.
 - **Fit progress** reads `run.log` and refreshes while a fit runs.
-- **Names of channels:** p0 is the ground state, p(4.44) the state at 4.44 MeV, in every deck the same. With data from two entrance channels the
-  entrance stands in front: p>p0, a>p0. In figures and tables the state is ¹²C*(4.44) + p. A name typed under **Runs, Edit pair labels** wins
-  there. Figures saved before 2026-12-27 keep their texts, such as p1.
+- **Names of channels:** the tables and the report have the names of the figures, ¹²C + p₀ and ¹²C*(4.44) + p. A name typed under **Runs, Edit pair labels**
+  wins there. Beside other text the name is short: p₀ is the ground state, p(4.44) the state at 4.44 MeV, in every deck the same. With data from
+  two entrance channels the entrance stands in front: p → p₀, α → p₀. Legends, file names and CSV have plain letters: p0, p(4.44), p>p0. Figures saved before 2026-12-27 keep their texts, such as p1.
 - **Compare** shows two runs side by side, per channel, per segment and per level. Channels are joined by their nuclei and the nearest energy of the
   state, up to 0.1 MeV apart: "p(1.64) / p(1.68)" is one state with two energies in the two decks. A data set or a level that only one of them has is listed with "–" for
   the other. Levels of the same Jπ are paired closest first, up to 0.5 MeV apart. An ANC (`C = …`) and a width have no change in %.
@@ -263,16 +264,23 @@ The definitions of θ² and θ̃² are in [Physics conventions](physics-conventi
 The level scheme of the compound nucleus, as a figure of its own.
 
 - **Levels:** tick single levels or a whole Jπ. **Style** gives one level its own colour and an extra text.
+  - **Leave out the background levels** drops those that stand for what lies outside the data, so that they do not squash the others: levels more than
+    0.5 MeV above the last data point, and three or more at exactly the same energy, wherever that is. The list marks them. It is a guess from the
+    energies, so look at the marks. Bound levels below the data always stay.
 - **Outgoing channels:** tick the pairs to draw, γ final states included. Each has a line at its threshold (for γ, at the
   energy of the final state), a colour, a name and an energy. **Labels** sets where the name and energy go.
+  - **Channels outside the range at the edge** writes the name and energy of a channel below or above the picture at the right corner of the frame, with a
+    small arrow. The nearest one stands next to the frame. To see its line, widen the range, or set **Automatic range** to all thresholds.
   - **Only levels that decay to these channels** leaves out levels whose width is zero in every ticked channel.
   - **Decay arrows** draws one arrow per level and channel, above a branching (partial width over Γ_tot) that you set.
+- **Very wide levels:** the shading is as tall as the width of the level. One that is wider than half of the picture would fill its column and hide the rest,
+  so it fades out a quarter of the picture away from the level. **Shade all of the width** draws it in full.
 - **Look:** one column per Jπ or a single stack, the energy range, shading, colours, sizes, the sides of the frame, and the name of
   the nucleus. The figure is as wide as its columns need until you type a width. Clear the box to go back.
 - **Download:** PDF, SVG, PNG, JPG, or CSV with the widths in MeV. An empty cell in the CSV means there is no such channel, or that it
   is bound and has an ANC instead.
-- **Save settings** writes `<name>.spectrum.json`, which **Open settings** reads back. Levels are stored by their position in
-  `parameters.out`, so check them if you fit the run again with other levels.
+- **Save settings** writes `<name>.spectrum.json`, which **Open settings** reads back. The chosen levels are found again by Jπ and
+  energy, and one that is gone is said. A file saved before 2026-12-29 keeps its picture: wide levels in full, and no channels at the edge.
 
 ## MCMC
 
@@ -433,8 +441,8 @@ It adds "AZURE2 Plotter" to the application menu. Right-click the entry to stop 
 
 - Run it again after you move or rename the folder: the entry stores its full path.
 - `./install_launcher.sh --uninstall` removes the entry.
-- The menu does not know about an environment you activated in a terminal. It uses a conda environment named `AZURE2` in
-  `~/miniconda3` if there is one, and otherwise the system's `python3`. Install the Python packages in one of these.
+- The menu does not know about an environment you activated in a terminal. It uses the `.venv` in the folder of the app, which the README
+  installs. Without one it takes a conda environment named `AZURE2` in `~/miniconda3`, and otherwise the system's `python3`.
 
 ## After an update
 

@@ -69,9 +69,34 @@ def figure_files(layout, get, name="figure", formats=("pdf",), dpi=300, both=Fal
     return files, sorted(set(warnings))
 
 
+def _home_as_tilde(path):
+    home = os.path.expanduser("~")
+    return "~" + path[len(home):].replace(os.sep, "/") if path == home or path.startswith(home + os.sep) else path
+
+
+def _tilde_as_home(path):
+    return os.path.normpath(os.path.expanduser(path)) if path.startswith("~") else path
+
+
+def _with_run_paths(layout, change):
+    runs = {k: dict(r, **{f: change(r[f]) for f in ("output_dir", "deck") if isinstance(r.get(f), str)})
+            if isinstance(r, dict) else r for k, r in (layout.get("runs") or {}).items()}
+    return dict(layout, runs=runs)
+
+
+def shareable(layout):
+    """The layout, or the settings of a spectrum, as every file has it: ~ for the home folder, so that sharing it does not give away the user name"""
+    return _with_run_paths(layout, _home_as_tilde)
+
+
+def opened(layout):
+    """The same for the page, which compares the folders with those of the run list: full paths"""
+    return _with_run_paths(layout, _tilde_as_home)
+
+
 def layout_file(layout, name):
     """The layout itself, from which this module rebuilds the figure: (file name, bytes)"""
-    return f"{name}.layout.json", json.dumps(render.normalize(layout), indent=1).encode("utf-8")
+    return f"{name}.layout.json", json.dumps(shareable(render.normalize(layout)), indent=1).encode("utf-8")
 
 
 def export_layout(layout, out_dir, name, formats=("pdf",), dpi=300, both=False, legend=False, sidecar=True, pictures=None):

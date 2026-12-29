@@ -45,6 +45,33 @@ export const BIBTEX = String.raw`@article{Azuma2010,
 }
 `;
 
+// Letters outside ASCII as LaTeX writes them, for a .bib file of any age: ç as {\c c}, é as {\'e}
+const ACCENTS = { "\u0300": "`", "\u0301": "'", "\u0302": "^", "\u0303": "~", "\u0304": "=", "\u0306": "u ", "\u0307": ".", "\u0308": '"', "\u030a": "r ", "\u030b": "H ", "\u030c": "v ", "\u0327": "c ", "\u0328": "k " };
+const LETTERS = { ß: "ss", ø: "o", Ø: "O", ł: "l", Ł: "L", æ: "ae", Æ: "AE", œ: "oe", Œ: "OE", å: "aa", Å: "AA", ı: "i" };
+const latex = (s) => s.normalize("NFC").replace(/[^\x00-\x7f]/g, (c) => {
+  const [letter, mark] = c.normalize("NFD");
+  return LETTERS[c] ? `{\\${LETTERS[c]}}` : ACCENTS[mark] ? `{\\${ACCENTS[mark]}${letter === "i" && /\W/.test(ACCENTS[mark]) ? "\\i" : letter}}` : c;
+});
+
+// How to cite this app, from the text of CITATION.cff: { title, version, year, url, authors, bibtex }. Of YAML it knows what stands in that file.
+export function citation(cff) {
+  const value = (text, key) => { const m = text.match(new RegExp(`^[ -]*${key}: *(?:"([^"]*)"|([^#\\n]*))`, "m")); return m ? (m[1] ?? m[2]).trim() : ""; };
+  const top = cff.replace(/^[ -].*\n?/gm, ""), get = (key) => value(top, key);
+  const people = (cff.split(/^authors: *\n/m)[1] || "").split(/^(?=\w)/m)[0].split(/^ *- /m).filter((t) => t.trim())
+    .map((t) => ({ given: value(t, "given-names"), family: value(t, "family-names"), name: value(t, "name") }));
+  const names = (one) => people.map((p) => (p.family ? one(p) : p.name)).join(" and ");
+  const title = get("title"), version = get("version"), year = get("date-released").slice(0, 4), doi = get("doi");
+  const url = doi ? `https://doi.org/${doi}` : get("repository-code");
+  return { title, version, year, url, authors: names((p) => `${p.given} ${p.family}`.trim()), bibtex: `@misc{${title.replace(/\W/g, "")},
+  author = {${latex(names((p) => [p.family, p.given].filter(Boolean).join(", ")))}},
+  title = {{${title}}},
+  year = {${year}},
+  note = {Version ${version}},
+${doi ? `  doi = {${doi}}` : `  howpublished = {\\url{${url}}}`}
+}
+` };
+}
+
 // The same work without the app and with it
 export const CHANGES = [
   ["Edit the code to change a small thing, and run it again", "Change it on the page and see it in the figure"],

@@ -5,8 +5,8 @@
 A layout file is self-contained. `runs` embeds each run's `output_dir` and `deck`, so the file
 rebuilds the figure on its own. Any field left out takes its default (`azplot/render.py`).
 
-In `output_dir` and `deck`, `~` is the home folder. The app writes it that way when it saves a layout in `layouts/`, so a layout you
-share does not contain your user name. A file you download from the page has the full paths.
+In `output_dir` and `deck`, `~` is the home folder. The app writes it that way in every file it makes, so a layout you share does not
+contain your user name. A run outside your home folder keeps its full path, and the names of the folders below it stay, so look at them first.
 
 ```jsonc
 {

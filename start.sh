@@ -38,8 +38,10 @@ say() {
 
 pick_python() {
   if [ -n "${AZPLOT_PYTHON:-}" ]; then echo "$AZPLOT_PYTHON"; return; fi
-  local conda="$HOME/miniconda3/envs/AZURE2/bin/python3"
-  if [ -x "$conda" ]; then echo "$conda"; return; fi
+  local p
+  for p in "$HERE/.venv/bin/python3" "$HOME/miniconda3/envs/AZURE2/bin/python3"; do      # the first: the one of the README
+    if [ -x "$p" ]; then echo "$p"; return; fi
+  done
   command -v python3
 }
 
@@ -105,7 +107,7 @@ build_problem() {
     case "$a" in *.js) n=$((n + 1)) ;; esac
   done
   [ "$n" -gt 0 ] || { echo "web/dist/index.html names no script"; return; }
-  a="$(find "$HERE/web/src" "$HERE/web/public" "$HERE/web/index.html" "$HERE/web/package.json" \
+  a="$(find "$HERE/web/src" "$HERE/web/public" "$HERE/web/index.html" "$HERE/web/package.json" "$HERE/CITATION.cff" \
            -newer "$idx" -print -quit 2>/dev/null)"
   [ -z "$a" ] || echo "${a#"$HERE/"} is newer than the build"
 }

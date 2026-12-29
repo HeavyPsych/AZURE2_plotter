@@ -153,9 +153,12 @@ def test_typed_names(client, run):
 
 
 def edit_deck(deck, a, b):
+    """Saved two seconds later than it was, or than now: Windows can give files that are written one after the other the same time."""
     text = open(deck, encoding="utf-8").read()
     assert a in text
+    when = max(os.path.getmtime(deck), time.time()) + 2
     open(deck, "w", encoding="utf-8").write(text.replace(a, b))
+    os.utime(deck, (when, when))
 
 
 def test_names_stay_after_the_deck_is_edited(client, run):
@@ -374,6 +377,17 @@ def test_a_damaged_list(client, run):
 def ask_figure(client, cid, where="figure", **more):
     body = dict(view="trace", chains=[dict(id=cid, burn=100, signs="size")], params=[0], opts={})
     return client.post(f"/api/mcmc/{where}", json={**body, **more})
+
+
+def test_a_damaged_list_is_kept_when_a_new_one_is_written(client, run):
+    with open(mcmc_api.STATE_FILE, "w") as f:
+        f.write('{"files": [{"id": "file-1", "pa')
+    assert client.patch(f"/api/mcmc/chains/{run['id']}", json={"label": "B"}).status_code == 200
+    folder = os.path.dirname(mcmc_api.STATE_FILE)
+    kept = [n for n in os.listdir(folder) if n.startswith("mcmc.json.damaged")]
+    assert len(kept) == 1 and "file-1" in open(os.path.join(folder, kept[0])).read()
+    client.patch(f"/api/mcmc/chains/{run['id']}", json={"label": "C"})
+    assert len([n for n in os.listdir(folder) if "damaged" in n]) == 1, "the new list is a good one"
 
 
 def test_a_figure(client, run):

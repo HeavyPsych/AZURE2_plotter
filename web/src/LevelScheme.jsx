@@ -2,6 +2,7 @@
 // particle thresholds as dashed lines. Plain SVG, drawn from /api/runs/<id>/levels and the pairs of /segments.
 import { useEffect, useMemo, useState } from "react";
 import { getJSON } from "./api.js";
+import { TexSvg } from "./Tex.jsx";
 
 const ELEMENTS = ["n", "H", "He", "Li", "Be", "B", "C", "N", "O", "F", "Ne", "Na", "Mg", "Al", "Si", "P", "S", "Cl", "Ar",
   "K", "Ca", "Sc", "Ti", "V", "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn"];
@@ -78,7 +79,7 @@ export default function LevelScheme({ levels, pairs, picked, onPick }) {
         {names.map(({ p, y }) => (
           <g key={p.key} className="threshold">
             <line x1={M.l} x2={W - M.r} y1={Y(p.threshold)} y2={Y(p.threshold)} />
-            <text x={W - M.r + 7} y={y}>{p.short}<title>{`${p.short} threshold at ${p.threshold.toFixed(4)} MeV`}</title></text>
+            <text x={W - M.r + 7} y={y}><TexSvg html={p.short_html} /><title>{`${p.short} threshold at ${p.threshold.toFixed(4)} MeV`}</title></text>
           </g>
         ))}
         {g.cols.map((col, c) => {

@@ -38,22 +38,32 @@ def _bad(e, code=400):
 
 
 # ------------------------------------------------------------------ what is remembered
-def _load_state():
+def _read_state():
+    """(what is remembered, whether the file could be read)"""
+    empty = {"files": [], "chains": {}}
     try:
         with open(STATE_FILE, encoding="utf-8") as f:
             s = json.load(f)
         if isinstance(s, dict) and isinstance(s.get("files", []), list) and isinstance(s.get("chains", {}), dict):
-            return {"files": s.get("files", []), "chains": s.get("chains", {})}
+            return {"files": s.get("files", []), "chains": s.get("chains", {})}, True
+    except FileNotFoundError:
+        return empty, True
     except (OSError, ValueError):
         pass
-    return {"files": [], "chains": {}}
+    return empty, False
+
+
+def _load_state():
+    return _read_state()[0]
 
 
 def _change_state(f):
     with _state_lock:
-        s = _load_state()
+        s, good = _read_state()
         out = f(s)
         os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+        if not good:                                      # it may be repaired by hand: do not write over it
+            os.replace(STATE_FILE, STATE_FILE + ".damaged")
         tmp = STATE_FILE + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(s, fh, indent=1)

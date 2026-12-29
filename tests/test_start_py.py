@@ -27,7 +27,7 @@ def test_broken_build_needs_rebuilding(tree, damage, why):
     assert start.build_problem(str(tree)) == why
 
 
-@pytest.mark.parametrize("source", ["web/src/main.jsx", "web/public/icon.svg", "web/index.html", "web/package.json"])
+@pytest.mark.parametrize("source", ["web/src/main.jsx", "web/public/icon.svg", "web/index.html", "web/package.json", "CITATION.cff"])
 def test_newer_sources_need_rebuilding(tree, source):
     os.utime(tree / source, None)
     assert start.build_problem(str(tree)) == f"{source} is newer than the build"

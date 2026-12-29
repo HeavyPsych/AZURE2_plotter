@@ -24,6 +24,7 @@ h1 { font-size: 24px; letter-spacing: -.01em; margin-bottom: 14px; }
 h2 { font-size: 17px; margin: 20px 0 8px; }
 code, .mono, textarea.tex { font-family: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 12px; }
 .phys { font-family: var(--phys); }
+.tex { white-space: nowrap; }
 i.phys { font-size: 1.12em; }
 sub, sup { line-height: 0; font-size: .75em; }
 sub { vertical-align: -.25em; }
@@ -323,6 +324,8 @@ section.slab:has(> :not(p)) > p { width: 0; min-width: 100%; }          /* the t
 .pick .check { flex: 1; min-width: 0; }
 .pick .phys { font-size: 14.5px; white-space: nowrap; }
 .pick .link { font-size: 12px; }
+.spectrum-tab .pick { gap: 4px; }
+.spectrum-tab .pick .tag { font-size: 11px; padding: 0 3px; }
 .pick-group { display: flex; align-items: flex-start; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--grid); }
 .pick-head { width: 58px; flex: none; min-height: 23px; font-size: 16px; }
 .pick-style { display: flex; flex-direction: column; gap: 5px; padding: 2px 0 8px 20px; }
@@ -447,6 +450,8 @@ iframe.pdf { flex: 1; min-width: 0; min-height: 74vh; border: 1px solid var(--ed
 .about .cols { display: grid; grid-template-columns: var(--col) minmax(0, 1fr) minmax(0, 1fr); gap: 14px 52px; }
 .about .cols > :is(ol, ul) { grid-column: 2 / -1; }
 .about .halves { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px 52px; }
+.about .thirds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px 52px; }
+@media (max-width: 1100px) { .about .thirds { grid-template-columns: minmax(0, 1fr); } }
 .about ul { list-style: none; padding: 0; max-width: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 40px; }
 .about .links { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .about .link { padding: 0; }

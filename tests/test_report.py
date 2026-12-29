@@ -32,7 +32,7 @@ def test_the_norms_of_the_segments(run):
 
 def test_what_the_report_says(run):
     r = report.collect(run)
-    assert r["chi2"] == pytest.approx(run.summary()["total_chi2"]) and r["n"] == 33 and [c["name"] for c in r["channels"]] == ["p0"]
+    assert r["chi2"] == pytest.approx(run.summary()["total_chi2"]) and r["n"] == 33 and [c["name"] for c in r["channels"]] == ["¹²C\u00a0+\u00a0p₀"]
     assert "90°" in r["worst"][0]["name"]
     assert r["worst"][0]["share"] == pytest.approx(275 / r["chi2"], rel=1e-6) and sum(w["share"] for w in r["worst"]) <= 1 + 1e-9
     assert [n["now"] for n in r["norms"]] == [1.12, 1.21] and r["norms"][0]["pull"] == pytest.approx(2.4)
@@ -57,7 +57,7 @@ def test_fixed_norms_are_told_together(tmp_path):
     sets = [(seg("x.dat", angle=20.0 + k, norm=0.9), block(E, 20.0 + k, 0.1, 0.1, 0.01)) for k in range(5)] + [(seg("y.dat", angle=60.0, norm=1.3), block(E, 60.0, 0.1, 0.1, 0.01))]
     sets += [(seg(f"Smith1970_p0_{a}deg.dat", angle=a, norm=n), block(E, a, 0.1, 0.1, 0.01)) for a, n in ((70.0, 1.1), (80.0, 1.2))]
     got = {n["name"]: (n["sets"], n["low"], n["high"], n["free"]) for n in report.collect(made_run(tmp_path, sets))["norms"]}
-    assert got == {"p0 x.dat": (5, 0.9, 0.9, False), "p0 y.dat": (1, 1.3, 1.3, False), "p0 Smith (1970)": (2, 1.1, 1.2, False)}
+    assert got == {"p₀ x.dat": (5, 0.9, 0.9, False), "p₀ y.dat": (1, 1.3, 1.3, False), "p₀ Smith (1970)": (2, 1.1, 1.2, False)}
 
 
 def test_the_best_norm_of_a_data_set():
@@ -75,7 +75,7 @@ def test_no_two_data_sets_have_one_name(tmp_path):
     sets = [(seg("Lee1980.dat", angle=a, isdiff=4), block(E, a, 0.1, 0.11, 0.01)) for a in (30.6, 39.2)]                        # their labels in the app are equal
     sets += [(seg("Lee1980.dat", angle=50.0, isdiff=4, energies=(lo, hi)), block(np.linspace(lo, hi, 5), 50.0, 0.1, 0.11, 0.01)) for lo, hi in ((1.0, 1.5), (1.6, 2.0))]
     names = [w["name"] for w in report.collect(made_run(tmp_path, sets))["worst"]]
-    assert len(set(names)) == 4 and {"p0 Lee (1980) 30.6° c.m.", "p0 Lee (1980) 39.2° c.m."} < set(names) and sum("MeV" in n for n in names) == 2
+    assert len(set(names)) == 4 and {"p₀ Lee (1980) 30.6° c.m.", "p₀ Lee (1980) 39.2° c.m."} < set(names) and sum("MeV" in n for n in names) == 2
 
 
 def test_what_there_is_to_check(tmp_path):
@@ -104,8 +104,8 @@ def test_the_levels(example):
     rows = {(l["J"], l["pi"], round(l["E"], 2)): l for l in r["level_list"]}
     want = next(l for l in example.wigner_rows() if (l["J"], l["pi"]) == (0.5, 1) and abs(l["E"] - 2.37) < 0.01)
     got = rows[(0.5, 1, 2.37)]
-    assert got["width"] == want["total_width"] and got["ratio"] == max(c["theta2_obs"] for c in want["channels"] if c["theta2_obs"] is not None) and got["channel"].startswith("p0")
-    assert rows[(0.5, -1, 0.0)]["anc"][1] == "p0" and [l["E"] for l in r["level_list"]] == sorted(l["E"] for l in r["level_list"])
+    assert got["width"] == want["total_width"] and got["ratio"] == max(c["theta2_obs"] for c in want["channels"] if c["theta2_obs"] is not None) and got["channel"].startswith("p₀")
+    assert rows[(0.5, -1, 0.0)]["anc"][1] == "p₀" and [l["E"] for l in r["level_list"]] == sorted(l["E"] for l in r["level_list"])
     assert rows[(0.5, 1, 2.37)]["near"] and not rows[(0.5, 1, 20.0)]["near"]
     said = report.texts(example, "13N")
     assert sum("7/2⁻" in t for t in said) == 1 and any(t.startswith("Without any width") for t in said)          # not a row of the table

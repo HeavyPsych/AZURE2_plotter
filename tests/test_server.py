@@ -137,6 +137,24 @@ def test_saved_layouts_do_not_name_the_home_folder(client, tmp_path, monkeypatch
     assert client.get("/api/layouts/fig").json()["runs"] == runs
 
 
+def test_no_file_that_leaves_the_app_names_the_home_folder(client, tmp_path, monkeypatch):
+    """2026-12-29: saved figures said ~, but the layout in the zip, a downloaded one and the settings of a spectrum had the full paths"""
+    home = str(tmp_path / "someone")
+    for var in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(var, home)
+    runs = {"a": {"output_dir": os.path.join(home, "fits", "out"), "deck": os.path.join(home, "fits", "x.azr"), "label": "A"}}
+    short = {"a": {"output_dir": "~/fits/out", "deck": "~/fits/x.azr", "label": "A"}}
+    layout, spectrum = {"runs": runs, "panels": []}, {"type": "scheme", "run": "a", "runs": runs}
+    with zipfile.ZipFile(io.BytesIO(client.post("/api/export", json={"layout": layout, "formats": ["pdf", "svg"], "dpi": 50, "name": "g"}).content)) as z:
+        assert json.loads(z.read("g.layout.json"))["runs"] == short
+    client.post("/api/export/save", json={"layout": layout, "formats": ["pdf"], "name": "g", "folder": str(tmp_path / "out")})
+    assert json.loads((tmp_path / "out" / "g.layout.json").read_text(encoding="utf-8"))["runs"] == short
+    for route, what in (("/api/normalize", layout), ("/api/scheme/normalize", spectrum)):
+        file = client.post(route + "?share=1", json=what).json()                             # Download, Save settings
+        assert file["runs"] == short, route
+        assert client.post(route, json=file).json()["runs"] == runs, "opened again, the page gets the paths it compares with the run list"
+
+
 def test_one_zip_holds_both_figures_in_every_ticked_format(client):
     r = client.post("/api/export", json={"layout": {}, "both": True, "formats": ["pdf", "svg", "png"], "dpi": 50, "name": "g"})
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip" and 'filename="g.zip"' in r.headers["content-disposition"]
@@ -214,3 +232,19 @@ def test_the_example_is_added_once(client):
     assert [(r["label"], r["ok"]) for r in runs] == [("to play with", True)]
     client.delete(f"/api/runs/{first['id']}")
     assert client.post("/api/example").json()["label"] == "13N example"
+
+
+def test_a_number_that_is_none_is_null_wherever_it_stands():
+    """2026-12-29: a second _finite further down took the place of the first, and it did not look into tuples"""
+    nan, inf = float("nan"), float("inf")
+    assert json.loads(server.SafeJSONResponse({"a": (1.0, nan), "b": [{"c": (inf,)}]}).body) == {"a": [1.0, None], "b": [{"c": [None]}]}
+
+
+@pytest.mark.parametrize("origin, code", [(None, 200), ("http://127.0.0.1:8765", 200), ("http://localhost:5173", 200), ("https://example.org", 403),
+                                          ("http://127.0.0.1.example.org", 403), ("null", 403)])
+def test_another_website_cannot_change_anything(tmp_path, monkeypatch, origin, code):
+    """A page that is open in the same browser can send requests here. Those with JSON the browser stops, but not one without a body."""
+    monkeypatch.setattr(server, "RUNS_FILE", str(tmp_path / "runs.json"))
+    api = TestClient(server.app, raise_server_exceptions=False)
+    assert api.post("/api/example", headers={"Origin": origin} if origin else {}).status_code == code
+    assert len(api.get("/api/runs", headers={"Origin": origin} if origin else {}).json()) == (code == 200)
